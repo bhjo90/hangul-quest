@@ -6,6 +6,17 @@
 const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) || location.protocol === 'file:';
 const SHEET_URL = LOCAL ? '' : SHEET_LIVE;   // 시트 주소(SHEET_LIVE)는 config.js에 있다. 로컬에서 시험할 때는 시트로 보내지 않는다.
 const CHECK = /(^|[?&])check(=|&|$)/.test(location.search);   // 어른 확인용: 기록하지 않는다.
+/* 메신저 속 화면(라인·카카오톡 등)에서는 읽어 주기·녹음·홈 화면 추가가 안 된다. 사파리로 내보낸다. */
+const UA = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(UA);
+const ALONE = navigator.standalone === true || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+function inApp(ua, alone) { return !alone && (/\bLine\/|KAKAOTALK|FBAN|FBAV|FB_IAB|Instagram|NAVER\(inapp|DaumApps|MicroMessenger/.test(ua) || (/iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua))); }
+function outUrl(ua, u) {
+  if (/\bLine\//.test(ua)) return u + '?openExternalBrowser=1';
+  if (/KAKAOTALK/.test(ua)) return 'kakaotalk://web/openExternal?url=' + encodeURIComponent(u);
+  if (/iPhone|iPad|iPod/.test(ua)) return 'x-safari-' + u;
+  return 'intent://' + u.replace(/^https?:\/\//, '') + '#Intent;scheme=https;end';
+}
+const INAPP = inApp(UA, ALONE);
 const KEY = 'hangul-quest.v1';
 const PACKS = 6, TOTAL_WORDS = 3000;         // words/1.json … words/<PACKS>.json
 const ATT = 1200, ATT2 = 2400;               // 출석 20분, 추가 보상 40분(초)
@@ -241,13 +252,16 @@ function say(text, slow) {
   if (!window.speechSynthesis) return;
   try {
     if (!voice) pickVoice();
-    speechSynthesis.cancel();
+    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();   // 아이폰은 끊자마자 말하면 소리가 안 날 때가 있다.
     const u = new SpeechSynthesisUtterance(text.replace(/[?,]/g, ' '));
     u.lang = 'ko-KR'; if (voice) u.voice = voice; u.rate = slow ? 0.55 : 0.9;
-    speechSynthesis.speak(u);
+    u.onstart = () => dg('start'); u.onerror = e => dg('err:' + (e.error || ''));
+    dg('try'); speechSynthesis.speak(u);
     if (!voice && !voiceWarned && speechSynthesis.getVoices().length) { voiceWarned = true; toast(T.noVoice, 7000); }
   } catch (e) { /* 소리가 안 나도 학습은 이어 간다 */ }
 }
+/* 소리가 실제로 났는지 백업에 같이 남긴다. 멀리 있는 폰의 소리 문제를 가려내는 데 쓴다. */
+function dg(s) { try { G.dg = { env: INAPP ? 'inapp' : ALONE ? 'home' : 'browser', app: (UA.match(/Line|KAKAOTALK|FBAN|Instagram|CriOS|Android/) || [''])[0], os: (UA.match(/OS (\d+_\d+)/) || [])[1] || '', ko: speechSynthesis.getVoices().filter(v => /^ko/i.test(v.lang)).length, say: s, ac: FX.state() }; } catch (e) { } }
 function stopSay() { try { speechSynthesis.cancel(); } catch (e) { } }
 
 /* ===== 효과음(Web Audio 합성)과 화면 연출 ===== */
@@ -277,7 +291,7 @@ const FX = (function () {
   }
   function fanfare() { [392, 392, 392].forEach((f, i) => tone(f, i * 0.13, 0.12, 'triangle', 0.25)); [523.25, 659.25, 783.99, 1046.5].forEach(f => tone(f, 0.42, 1.1, 'triangle', 0.16)); noise(0.42, 1.2, 0.12, 5500); }
   return {
-    float, confetti, fanfare,
+    float, confetti, fanfare, state() { return ac ? ac.state : ''; },
     tap() { tone(520, 0, 0.045, 'sine', 0.14, 260); },
     right(c) {
       const i = Math.min(Math.max(c, 1) - 1, 11); tone(SC[i], 0, 0.14, 'triangle', 0.34); tone(SC[i + 2], 0.085, 0.38, 'triangle', 0.38);
@@ -919,6 +933,15 @@ function restoreDlg() {
     };
   });
 }
+function inappDlg() {
+  const u = location.origin + location.pathname, B = IOS ? 'Safari' : 'Chrome', go = () => { location.href = outUrl(UA, u); };
+  const start = () => { closeDlg(); if (!G.nick) welcome(); else { sync(true); checkPraise(); } };
+  openDlg('<div class="emo">🧭</div><h2>เปิดใน ' + B + ' ก่อนนะ</h2><p>ตอนนี้เปิดอยู่ในแอปแชต เสียงกับไมค์จะใช้ไม่ได้<br><span class="sub">메신저 속 화면에서는 소리가 안 나요</span></p><div class="row"><button class="btn p g" id="ioGo">เปิดใน ' + B + '</button></div><p class="sub" style="text-align:left;margin-top:12px">ถ้ากดแล้วไม่เปิด: กดปุ่ม <b>⋯</b> หรือปุ่มแชร์ที่มุมจอ แล้วเลือก <b>“เปิดใน ' + B + '”</b> หรือคัดลอกลิงก์ไปวางใน ' + B + '</p><div class="row"><button class="btn g" id="ioCp">คัดลอกลิงก์</button><button class="btn g" id="ioNo">ใช้ต่อในหน้านี้</button></div>', () => {
+    $('ioGo').onclick = go; $('ioNo').onclick = start;
+    $('ioCp').onclick = () => { try { navigator.clipboard.writeText(u).then(() => toast('คัดลอกแล้ว'), () => toast(u, 6000)); } catch (e) { toast(u, 6000); } };
+  });
+  if (!/openExternalBrowser/.test(location.search)) setTimeout(go, 500);   // 먼저 알아서 넘겨 본다. 안 넘어가면 단추가 남는다.
+}
 /* 아이폰 사파리는 7일 동안 안 연 사이트의 기록을 지운다. 홈 화면에 추가한 앱은 예외라서 먼저 권한다. */
 function welcome() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), alone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
@@ -960,4 +983,4 @@ window.addEventListener('pagehide', () => { save(); sync(true); });
 if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 setInterval(tick, 1000); setInterval(() => { save(); sync(false); checkPraise(); }, 15000);
 loadWords().then(() => { if (!inAct) home(); }).catch(() => { stage.innerHTML = '<div class="card"><p>โหลดคำศัพท์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วเปิดใหม่อีกครั้ง</p></div>'; });
-if (CHECK) toast('โหมดตรวจสอบ: ไม่บันทึกข้อมูล'); else if (!G.nick) welcome(); else { sync(true); checkPraise(); }
+if (CHECK) toast('โหมดตรวจสอบ: ไม่บันทึกข้อมูล'); else if (INAPP) inappDlg(); else if (!G.nick) welcome(); else { sync(true); checkPraise(); }
