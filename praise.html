@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>칭찬 보내기 · Hangul Quest</title>
-<link rel="stylesheet" href="app.css?v=2">
+<link rel="stylesheet" href="app.css?v=4">
 <style>
   body{padding:20px 16px 40px}
   .wrap{max-width:460px;margin:0 auto}
@@ -15,6 +15,7 @@
   .seg{flex-wrap:wrap}
   .seg button{flex:1;font-size:17px;padding:12px 6px}
   #msg{min-height:24px;margin-top:12px;text-align:center}
+  .prow .btn{min-height:0;padding:6px 12px;font-size:14px}
 </style>
 </head>
 <body>
@@ -34,8 +35,14 @@
     <div class="row"><button class="btn pk g" id="send">보내기</button></div>
   </div>
   <p id="msg"></p>
+  <div class="panel" id="step3" hidden>
+    <b>🚪 관문 상금</b>
+    <p class="sub">관문 시험을 통과하면 여기에 뜹니다. 상금을 건넨 뒤 "지급함"을 눌러 주세요. 앱의 증서에도 받았다고 표시됩니다.</p>
+    <div id="gates"></div>
+    <p class="hint" id="bonus"></p>
+  </div>
 </div>
-<script src="config.js?v=1"></script>
+<script src="config.js?v=2"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -60,8 +67,30 @@ $('go').onclick = () => {
     pick($('who'), o.list.map(p => [p.dev, p.nick]), dev, v => dev = v);
     pick($('gold'), [50, 100, 200, 300].map(g => [g, g + ' 골드']), gold, v => gold = v);
     $('step1').hidden = true; $('step2').hidden = false; say('');
+    call({ type: 'gates', pin }).then(showGates).catch(() => { });
   }).catch(() => say('시트에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.', true));
 };
+// 관문 상금: 통과한 관문과 지급 여부. 금액은 config.js의 GATES에서 읽는다.
+function showGates(o) {
+  if (!o.ok) return;
+  $('step3').hidden = false;
+  const box = $('gates'); box.innerHTML = o.list.length ? '' : '<p class="sub">아직 통과한 관문이 없습니다.</p>';
+  o.list.sort((a, b) => a.gate - b.gate).forEach(r => {
+    const amt = (GATES.find(g => g[0] === r.gate) || [0, 0])[1], row = document.createElement('div'); row.className = 'prow';
+    const left = document.createElement('div'); left.innerHTML = '<b></b><br><span class="sub"></span>';
+    left.querySelector('b').textContent = r.nick + ' · ' + r.gate.toLocaleString() + '단어 관문 · ' + amt.toLocaleString() + '바트';
+    left.querySelector('span').textContent = r.date + ' 통과 · ' + r.score + '/50';
+    row.appendChild(left);
+    if (r.paid) { const s = document.createElement('span'); s.className = 'pg'; s.textContent = '지급함 💵'; row.appendChild(s); }
+    else {
+      const b = document.createElement('button'); b.className = 'btn p'; b.textContent = '지급함';
+      b.onclick = () => { if (!confirm(r.nick + '에게 ' + amt.toLocaleString() + '바트를 건넸습니까? 지급함으로 표시합니다.')) return; b.disabled = true; call({ type: 'paid', pin, dev: r.dev, gate: r.gate }).then(showGates).catch(() => { b.disabled = false; say('시트에 연결하지 못했습니다. 잠시 뒤 다시 해 주세요.', true); }); };
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  });
+  $('bonus').textContent = '입국 전 덤(' + GOAL_DATE + '까지): ' + GATE_BONUS.map(b => b[0].toLocaleString() + '단어 관문까지 통과하면 ' + b[1].toLocaleString() + '바트').join(', 아니면 ') + '. 덤은 이 화면에 따로 표시되지 않으니 입국 때 가장 높은 관문을 보고 주세요.';
+}
 $('pin').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
 $('send').onclick = () => {
   const msg = $('text').value.trim(), from = $('from').value.trim();

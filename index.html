@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
 <header id="hud">
@@ -28,18 +28,20 @@
 </header>
 <main id="tLearn"><div id="stage"></div></main>
 <main id="tShop" hidden></main>
+<main id="tDex" hidden></main>
 <main id="tCal" hidden></main>
 <main id="tMe" hidden></main>
 <nav id="tabs">
   <button data-t="Learn" aria-selected="true"><span>📚</span>เรียน<small>학습</small></button>
   <button data-t="Shop" aria-selected="false"><span>🛍️</span>ร้าน<small>상점</small></button>
+  <button data-t="Dex" aria-selected="false"><span>📖</span>สมุดคำ<small>도감</small></button>
   <button data-t="Cal" aria-selected="false"><span>📅</span>ปฏิทิน<small>달력</small></button>
   <button data-t="Me" aria-selected="false"><span>🌙</span>ฉัน<small>나</small></button>
 </nav>
 <div id="dlg" hidden><div id="box"></div></div>
 <canvas id="fxc"></canvas>
-<script src="config.js?v=1"></script>
+<script src="config.js?v=2"></script>
 <script src="avatar/avatar.js?v=4"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

@@ -7,10 +7,13 @@ const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) || location.p
 const SHEET_URL = LOCAL ? '' : SHEET_LIVE;   // 시트 주소(SHEET_LIVE)는 config.js에 있다. 로컬에서 시험할 때는 시트로 보내지 않는다.
 const CHECK = /(^|[?&])check(=|&|$)/.test(location.search);   // 어른 확인용: 기록하지 않는다.
 const KEY = 'hangul-quest.v1';
-const PACKS = 1;                             // words/1.json … words/<PACKS>.json
+const PACKS = 6, TOTAL_WORDS = 3000;         // words/1.json … words/<PACKS>.json
 const ATT = 1200, ATT2 = 2400;               // 출석 20분, 추가 보상 40분(초)
 const G_ATT = 100, G_ATT2 = 50, G_WEEK = 200, G_MONTH = 500;
-const GOAL_DATE = '2027-04-01', GOAL_WORDS = 1500;
+const GOAL_WORDS = 1500;                      // 입국 날짜(GOAL_DATE)와 관문(GATES)은 config.js에 있다.
+const EXAM_N = 50, EXAM_PASS = 40;           // 관문 시험: 문제 수, 통과 기준
+const FZ_PRICE = 150, FZ_MAX = 2;            // 쉬기권 값, 가질 수 있는 수
+const CHEST = [30, 30, 40, 40, 50, 50, 60, 60, 80, 100];   // 보물 상자에서 나오는 골드
 const IV = [0, 1, 2, 4, 8, 16, 32, 64];      // 상자별 복습 간격(일)
 
 /* ===== 화면 글(태국어) ===== */
@@ -58,6 +61,12 @@ function norm(d) {
   d.sp = d.sp || [];          // 상점에서 쓴 골드: {id 물건, g, t}
   d.own = d.own || {};        // 산 물건(값이 0인 기본 물건은 적지 않는다)
   d.eq = Object.assign({}, AV.START, d.eq || {});   // 지금 차림: 자리 → 물건
+  d.gt = d.gt || {};          // 통과한 관문: 단어 수 → {k 날짜, s 점수, t 시각}
+  d.gtTry = d.gtTry || '';    // 관문 시험을 마지막으로 본 날
+  d.gtSent = d.gtSent || {}; d.gtPaid = d.gtPaid || {};   // 시트에 올린 관문, 상금을 받은 관문
+  d.ch = d.ch || {};          // 보물 상자: 날짜 → 받은 골드
+  d.fz = d.fz || {}; d.fz.n = d.fz.n || 0; d.fz.u = d.fz.u || {};   // 쉬기권: 가진 수, 쓴 날
+  d.fzAsk = d.fzAsk || '';    // 쉬기권을 쓸지 마지막으로 물은 날
   d.syn = d.syn || {}; d.rq = d.rq || []; d.best = d.best || {};
   return d;
 }
@@ -73,7 +82,8 @@ function day() { const k = todayK(); return G.days[k] || (G.days[k] = { s: 0, nw
 /* ===== 출석·골드 ===== */
 function att(k) { const x = G.days[k]; return !!x && x.s >= ATT; }
 function dayGold(k) { const x = G.days[k]; return x ? (x.s >= ATT ? G_ATT : 0) + (x.s >= ATT2 ? G_ATT2 : 0) : 0; }
-function runBefore(k) { let n = 0; k = prevK(k); while (att(k)) { n++; k = prevK(k); } return n; }
+function kept(k) { return att(k) || !!G.fz.u[k]; }   // 쉬기권을 쓴 날은 연속 출석이 끊기지 않는다(날수에는 안 센다).
+function runBefore(k) { let n = 0; k = prevK(k); while (kept(k)) { if (att(k)) n++; k = prevK(k); } return n; }
 function streakNow() { const k = todayK(); return att(k) ? runBefore(k) + 1 : runBefore(k); }
 function attDays() { let n = 0; for (const k in G.days) if (att(k)) n++; return n; }
 /* 보너스: 달력 한 줄(일~토)에 6일 이상 출석하면 다음 일요일에, 한 달을 하루도 빠짐없이 출석하면 그 달 마지막 날에 준다. */
@@ -90,7 +100,7 @@ function bonuses() {
   }
   return B;
 }
-function earned() { let g = 0; for (const k in G.days) g += dayGold(k); bonuses().forEach(b => g += b.g); G.pr.forEach(p => g += p.g || 0); return g; }
+function earned() { let g = 0; for (const k in G.days) g += dayGold(k); bonuses().forEach(b => g += b.g); G.pr.forEach(p => g += p.g || 0); for (const k in G.ch) g += G.ch[k] || 0; return g; }
 function goldNow() { return earned() - G.sp.reduce((a, x) => a + (x.g || 0), 0); }
 function totSec() { let s = 0; for (const k in G.days) s += G.days[k].s; return s; }
 function learnedN() { return Object.keys(G.w).length; }
@@ -193,12 +203,18 @@ function canRead() { return G.hg >= 5; }
 
 /* ===== 단어 자료 ===== */
 const WORDS = {}, ORDER = [], BUNDLES = []; let SENT = [];
+let packN = 0, packBusy = false;
+/* 단어 파일은 여섯 개다. 한꺼번에 받지 않고, 배운 단어가 모두 들어오고 안 배운 단어가 40개 넘게 남을 때까지만 차례로 받는다. */
 async function loadWords() {
-  for (let n = 1; n <= PACKS; n++) {
-    const d = await (await fetch('words/' + n + '.json', { cache: 'no-cache' })).json();
-    d.bundles.forEach(b => { const bi = BUNDLES.length; BUNDLES.push(b); b.words.forEach(w => { w.b = bi; WORDS[w.id] = w; ORDER.push(w.id); }); });
-  }
-  SENT = await (await fetch('words/sentences.json', { cache: 'no-cache' })).json();
+  if (!SENT.length) SENT = await (await fetch('words/sentences.json', { cache: 'no-cache' })).json();
+  if (packBusy) return; packBusy = true;
+  try {
+    while (packN < PACKS && (!packN || newIds(40).length < 40 || Object.keys(G.w).some(id => !WORDS[id]))) {
+      const d = await (await fetch('words/' + (packN + 1) + '.json', { cache: 'no-cache' })).json();
+      d.bundles.forEach(b => { const bi = BUNDLES.length; BUNDLES.push(b); b.words.forEach(w => { w.b = bi; WORDS[w.id] = w; ORDER.push(w.id); }); });
+      packN++;
+    }
+  } finally { packBusy = false; }
 }
 /* 한글을 음절마다 세우고 그 아래 태국 글자 발음을 단다. 이미 읽을 수 있는 음절의 표기는 가린다(단추로 다시 켠다). */
 function wordHtml(w, small) {
@@ -307,7 +323,7 @@ function accrue(dt) { const d = day(), b = d.s; d.s += dt; if (b < ATT && d.s >=
 function tick() {
   const t = Date.now(), dt = Math.min((t - lastTick) / 1000, 5); lastTick = t;
   if (dt > 0 && document.visibilityState === 'visible' && t - lastAct <= 120000 && studying()) accrue(dt);
-  checkBonus(); hud();
+  checkBonus(); fzCheck(); hud();
 }
 function hud() {
   const d = G.days[todayK()], s = d ? d.s : 0, st = streakNow();
@@ -334,7 +350,8 @@ function runCards(cards, done) {
     $('nx').onclick = () => { i++; show(); };
   })();
 }
-/* 고르기 문제. 틀리면 맞힐 때까지 다시 고르고, 틀린 문제는 뒤에 한 번 더 나온다. 첫 시도에 맞힌 것만 점수다. */
+/* 고르기 문제. 틀리면 맞힐 때까지 다시 고르고, 틀린 문제는 뒤에 한 번 더 나온다. 첫 시도에 맞힌 것만 점수다.
+   o.exam이면 시험 방식이다: 한 번만 고르고, 틀리면 정답만 보여 준 뒤 넘어간다. */
 function runQuiz(o) {
   const queue = o.items.slice(), re = {}; let total = queue.length, n = 0, score = 0, combo = 0, best = 0;
   (function next() {
@@ -349,6 +366,7 @@ function runQuiz(o) {
         if (!op.ok) {
           tries++; combo = 0; b.classList.add('bad'); b.disabled = true; FX.wrong();
           if (op.tap) op.tap();
+          if (o.exam) { fin = true; n++; btns[q.opts.findIndex(x => x.ok)].classList.add('ok'); return setTimeout(next, 1300); }
           if (o.sudden) { fin = true; btns[q.opts.findIndex(x => x.ok)].classList.add('ok'); return setTimeout(() => o.done({ score, total: n, best }), 1400); }
           $('fb').innerHTML = '<span class="no">' + T.again + '</span>'; return;
         }
@@ -471,7 +489,7 @@ function stepNew(done, count) {
       done() {
         const d = day();
         ws.forEach(w => { if (!G.w[w.id]) { G.w[w.id] = [1, todayN() + 1, 0]; d.nw++; } });
-        G.ln = { k: todayK(), ids: ws.map(w => w.id) }; save(); done(false);
+        G.ln = { k: todayK(), ids: ws.map(w => w.id) }; save(); loadWords().catch(() => { }); done(false);
       }
     });
   }
@@ -580,7 +598,7 @@ function stepDone(s) {
 }
 
 /* ===== 자유 놀이 ===== */
-function freePlay(fn) { enterAct(); fn(() => { save(); sync(false); exitAct(); }); }
+function freePlay(fn) { enterAct(); fn(() => { const d = day(); d.fp = (d.fp || 0) + 1; save(); sync(false); exitAct(); }); }
 function playMatch(done) {
   const pick = [], seenK = {}, seenT = {};
   for (const w of shuf(learnedWords())) { if (seenK[w.k] || seenT[w.t]) continue; seenK[w.k] = 1; seenT[w.t] = 1; pick.push(w); if (pick.length === 6) break; }
@@ -624,10 +642,21 @@ function home() {
   if (!ORDER.length) { stage.innerHTML = '<div class="card"><p>กำลังโหลด…</p></div>'; return; }
   const d = day(), st = steps(), nx = nextStep(), ln = learnedN(), left = dayNum(GOAL_DATE) - todayN(), due = dueIds().length, nw = newIds(G.set.nw).length;
   const info = { h: G.hg < HG.length ? 'บทที่ ' + (G.hg + 1) + ' · ' + HG[G.hg].th : 'จบแล้ว', r: due + ' ' + T.words, n: nw + ' ' + T.words, s: 'คำ + ประโยค' };
-  let h = '<div class="hero"><button class="avbox" id="hAv" aria-label="อวาตาร์">' + avHtml('homeAv') + '</button><div class="hinfo"><div class="num">' + (left > 0 ? 'D-' + left : 'D-DAY') + '<small>ถึงวันไปเกาหลี 🇰🇷</small></div><div class="sub">คำที่เรียนแล้ว<br><b style="color:var(--ink);font-size:18px">' + ln + '</b> / ' + GOAL_WORDS.toLocaleString() + '</div><div class="pbar"><i style="width:' + Math.min(ln / GOAL_WORDS, 1) * 100 + '%"></i></div><button class="btn sm" id="hShop">🛍️ แต่งตัว<small>꾸미기</small></button></div></div>';
+  let h = '<div class="hero"><button class="avbox" id="hAv" aria-label="อวาตาร์">' + avHtml('homeAv') + '</button><div class="hinfo"><div class="num">' + (left > 0 ? 'D-' + left : 'D-DAY') + '<small>ถึงวันไปเกาหลี 🇰🇷</small></div><div class="sub">คำที่เรียนแล้ว<br><b style="color:var(--ink);font-size:18px">' + ln + '</b> / ' + GOAL_WORDS.toLocaleString() + '</div><div class="pbar"><i style="width:' + Math.min(ln / GOAL_WORDS, 1) * 100 + '%"></i></div>' + (left > 0 && ln < GOAL_WORDS ? '<div class="ko">วันละ ' + Math.ceil((GOAL_WORDS - ln) / left) + ' คำ ถึงเป้า</div>' : '') + '<button class="btn sm" id="hShop">🛍️ แต่งตัว<small>꾸미기</small></button></div></div>';
   h += '<div class="panel"><b>บทเรียนวันนี้</b> <span class="ko">오늘의 수업</span><div class="steps">';
   st.forEach(s => { h += '<div class="step' + (d.c[s] ? ' done' : s === nx ? ' now' : '') + '"><span class="e">' + STEP[s][0] + '</span><span class="t">' + STEP[s][1] + ' <span class="ko">' + STEP[s][2] + '</span><small>' + info[s] + '</small></span><span class="c">' + (d.c[s] ? '✔' : '○') + '</span></div>'; });
   h += '</div>' + (nx ? '<button class="btn p big" id="go">' + (Object.keys(d.c).length ? T.cont : 'เริ่มเรียนวันนี้') + '<small>오늘 시작</small></button>' : '<p class="sub" style="text-align:center">' + T.allDone + ' 🎉</p>') + '</div>';
+  const qs = quests(), qd = qs.filter(q => q.n >= q.m).length, tk = todayK();
+  h += '<div class="panel"><b>ภารกิจวันนี้</b> <span class="ko">오늘의 과제</span><div class="steps">'
+    + qs.map(q => '<div class="step' + (q.n >= q.m ? ' done' : '') + '"><span class="e">' + q.e + '</span><span class="t">' + q.t + ' <span class="ko">' + q.ko + '</span>' + (q.m > 1 ? '<small>' + q.n + ' / ' + q.m + '</small>' : '') + '</span><span class="c">' + (q.n >= q.m ? '✔' : '○') + '</span></div>').join('') + '</div>'
+    + (G.ch[tk] != null ? '<p class="sub" style="text-align:center">🎁 เปิดหีบแล้ว +' + G.ch[tk] + ' ' + T.gold + '</p>'
+      : '<button class="btn chest' + (qd === 3 ? ' p rdy' : '') + '" id="chest"' + (qd === 3 ? '' : ' disabled') + '>🎁 ' + (qd === 3 ? 'เปิดหีบสมบัติ!' : 'หีบสมบัติ ' + qd + ' / 3') + '<small>보물 상자</small></button>') + '</div>';
+  const gt = nextGate();
+  if (gt) {
+    const rdy = ln >= gt[0], tried = G.gtTry === tk;
+    h += '<div class="panel"><div class="hrow"><span style="font-size:30px">🚪</span><div style="flex:1"><b>ด่าน ' + gt[0].toLocaleString() + ' คำ</b> <span class="ko">관문 시험</span><div class="sub" style="margin:0">รางวัล ' + gt[1].toLocaleString() + ' บาท · ' + (rdy ? (tried ? 'พรุ่งนี้สอบใหม่ได้' : 'พร้อมสอบแล้ว!') : 'อีก ' + (gt[0] - ln) + ' ' + T.words) + '</div></div>'
+      + (rdy && !tried ? '<button class="btn p" id="gGo">สอบเลย</button>' : '') + '</div>' + (rdy ? '' : '<div class="pbar"><i style="width:' + ln / gt[0] * 100 + '%"></i></div>') + '</div>';
+  }
   h += '<div class="grid2">'
     + '<button class="tile" id="fMatch"' + (ln < 6 ? ' disabled' : '') + '><span class="e">🧩</span>จับคู่<small>짝 맞추기</small></button>'
     + '<button class="tile" id="fCombo"' + (ln < 8 ? ' disabled' : '') + '><span class="e">🔥</span>คอมโบ<small>연속 정답</small></button>'
@@ -639,10 +668,110 @@ function home() {
   AV.draw($('homeAv'), G.eq); $('hShop').onclick = () => setTab('Shop');
   $('hAv').onclick = () => { const c = $('homeAv'); c.classList.remove('jump'); void c.offsetWidth; c.classList.add('jump'); AV.draw(c, G.eq, { face: 'face_happy' }); setTimeout(() => { if (c.isConnected) AV.draw(c, G.eq); }, 900); };
   if (nx) $('go').onclick = startCourse;
+  if ($('chest')) $('chest').onclick = openChest; if ($('gGo')) $('gGo').onclick = gateIntro;
   $('fMatch').onclick = () => freePlay(playMatch); $('fCombo').onclick = () => freePlay(playCombo);
   $('fMore').onclick = () => freePlay(done => stepNew(done, 5));
   if ($('fHg')) $('fHg').onclick = () => freePlay(done => hangulLesson(G.hg, () => { G.hg++; save(); done(); }));
   if ($('fHr')) $('fHr').onclick = () => freePlay(hangulReview);
+}
+
+/* ===== 오늘의 과제와 보물 상자 ===== */
+/* 과제 셋: 오늘 수업 끝내기, 복습 10문제(그날 복습할 것이 적으면 있는 만큼), 자유 놀이 한 판. 셋을 다 하면 보물 상자가 열린다. */
+function quests() {
+  const d = day();
+  if (d.dq == null) d.dq = Math.min(10, d.rv + dueIds().length);
+  return [
+    { e: '📚', t: 'เรียนบทเรียนวันนี้ให้จบ', ko: '오늘 수업 끝내기', n: nextStep() ? 0 : 1, m: 1 },
+    { e: '🔁', t: d.dq ? 'ทบทวน ' + d.dq + ' ข้อ' : 'วันนี้ไม่มีคำให้ทบทวน', ko: '복습', n: Math.min(d.rv, d.dq), m: d.dq },
+    { e: '🎮', t: 'เล่นเกมหรือเรียนเพิ่ม 1 รอบ', ko: '자유 놀이 1판', n: Math.min(d.fp || 0, 1), m: 1 }
+  ];
+}
+function openChest() {
+  const k = todayK(); if (G.ch[k] != null || quests().some(q => q.n < q.m)) return;
+  const g = CHEST[Math.floor(Math.random() * CHEST.length)]; G.ch[k] = g; save(); sync(true);
+  celebrate(() => {
+    openDlg('<div class="emo jump">🎁</div><h2 style="color:var(--gold)">หีบสมบัติ!</h2><p style="font-size:26px;margin:4px 0"><b>+' + g + ' ' + T.gold + '</b></p><p class="sub">ทำภารกิจครบ 3 อย่าง เก่งมาก</p>' + okBtn('รับเลย!'), () => { $('dOk').onclick = () => { closeDlg(); hud(); if (!inAct) home(); }; });
+    FX.coins(); FX.fanfare(); FX.confetti(140, ['#ffd166', '#fff3c4', '#ff6fb5', '#a78bfa']);
+  });
+}
+
+/* ===== 관문 시험: 배운 단어에서 50개, 소리만 듣고 뜻 고르기, 40개 이상이면 통과. 하루 한 번. ===== */
+function nextGate() { return GATES.find(g => !G.gt[g[0]]); }
+function gateIntro() {
+  const g = nextGate(); if (!g || learnedN() < g[0] || G.gtTry === todayK()) return;
+  openDlg('<div class="emo">🚪</div><h2>ด่าน ' + g[0].toLocaleString() + ' คำ</h2><p class="sub">관문 시험</p><p>ฟังเสียงแล้วเลือกความหมาย ' + EXAM_N + ' ข้อ<br>ถูก <b>' + EXAM_PASS + '</b> ข้อขึ้นไป = ผ่าน<br>รางวัล <b style="color:var(--gold)">' + g[1].toLocaleString() + ' บาท</b></p><p class="hint">สอบได้วันละ 1 ครั้ง ไม่มีตัวอักษรให้ดู แก้คำตอบไม่ได้ และถ้าออกกลางคันก็นับว่าสอบแล้ว</p><div class="row"><button class="btn g" id="dNo">ไว้ก่อน</button><button class="btn p g" id="dOk">เริ่มสอบ</button></div>',
+    () => { $('dNo').onclick = closeDlg; $('dOk').onclick = () => { closeDlg(); gateExam(g); }; });
+}
+function gateExam(g) {
+  const pool = learnedWords(); G.gtTry = todayK(); save(); enterAct();
+  runQuiz({
+    items: shuf(pool).slice(0, EXAM_N), key: w => w.id, exam: true,
+    build: w => ({
+      title: 'ด่าน ' + g[0].toLocaleString() + ' คำ · ' + T.qListen, bind: () => bindListen(w), hold: 700,
+      top: '<div class="row" style="margin-top:0"><button class="btn pk" id="rp">🔊 ' + T.listen + '</button><button class="btn" id="rs">🐢</button></div>',
+      opts: shuf(distract(w, pool).concat([w])).map(x => ({ html: esc(x.t), ok: x === w }))
+    }),
+    done(st) {
+      const pass = st.score >= EXAM_PASS;
+      if (pass) { G.gt[g[0]] = { k: todayK(), s: st.score, t: Date.now() }; save(); sync(true); }
+      stage.innerHTML = pass ? certHtml(g[0], true)
+        : '<div class="card"><div class="emo">💪</div><h2>' + st.score + ' / ' + EXAM_N + '</h2><p class="sub">ต้องได้ ' + EXAM_PASS + ' ข้อขึ้นไป' + (st.score >= EXAM_PASS - 8 ? ' อีกนิดเดียว!' : '') + ' ทบทวนแล้วพรุ่งนี้ลองใหม่นะ</p><div class="row"><button class="btn p g" id="go">' + T.toHome + '</button></div></div>';
+      $('go').onclick = exitAct;
+      if (pass) { FX.fanfare(); FX.coins(); FX.confetti(220, ['#ffd166', '#fff3c4', '#ff6fb5', '#a78bfa']); avNow('eAv', 'face_star'); } else FX.done();
+    }
+  });
+}
+/* 상금 증서. 어른에게 보여 주는 화면이라 한국어를 곁들인다. */
+function certHtml(n, fresh) {
+  const p = G.gt[n], g = GATES.find(x => x[0] === n);
+  return '<div class="card cert">' + avHtml('eAv', fresh ? 'jump' : '') + '<div class="cz">CERTIFICATE · 합격 증서</div><h2>🏆 ผ่านด่าน ' + n.toLocaleString() + ' คำ!</h2><p><b>' + esc(G.nick) + '</b> · ' + p.k + '</p><p style="font-size:22px;margin:2px 0">' + p.s + ' / ' + EXAM_N + '</p><p class="prize">รางวัล ' + g[1].toLocaleString() + ' บาท<small>상금 ' + g[1].toLocaleString() + '바트' + (G.gtPaid[n] ? ' · 받았음 💵' : '') + '</small></p>'
+    + (G.gtPaid[n] ? '' : '<p class="hint">เอาหน้านี้ให้ผู้ใหญ่ดูเพื่อรับรางวัล ดูใบนี้อีกครั้งได้ที่แท็บ "ฉัน"</p>') + '<div class="row"><button class="btn p g" id="go">' + (fresh ? T.toHome : 'ปิด') + '</button></div></div>';
+}
+
+/* ===== 쉬기권: 빠진 날이 있으면 다음에 앱을 열 때 쓸지 묻는다. 연속 출석만 지키고 골드는 주지 않는다. ===== */
+function fzCheck() {
+  if (CHECK || dlgOn || inAct || !G.nick || !G.fz.n || G.fzAsk === todayK()) return;
+  const miss = []; let k = prevK(todayK());
+  while (!kept(k) && miss.length <= FZ_MAX) { miss.push(k); k = prevK(k); }
+  if (!miss.length || miss.length > G.fz.n) return;
+  const run = runBefore(miss[miss.length - 1]); if (!run) return;
+  G.fzAsk = todayK(); save();
+  celebrate(() => openDlg('<div class="emo">🧊</div><h2>ใช้บัตรพักไหม?</h2><p>' + (miss.length === 1 ? 'เมื่อวาน' : miss.length + ' วันที่ผ่านมา') + 'ไม่ได้เช็กชื่อ<br>🔥 <b>' + run + ' วัน</b>ติดต่อกันกำลังจะหายไป</p><p class="sub">ใช้บัตรพัก ' + miss.length + ' ใบ (มีอยู่ ' + G.fz.n + ' ใบ) เพื่อรักษาไว้</p><div class="row"><button class="btn g" id="dNo">ไม่ใช้</button><button class="btn p g" id="dOk">ใช้เลย</button></div>', () => {
+    $('dNo').onclick = closeDlg;
+    $('dOk').onclick = () => { miss.forEach(x => G.fz.u[x] = 1); G.fz.n -= miss.length; save(); sync(true); closeDlg(); hud(); toast('🧊 รักษา ' + run + ' วันไว้แล้ว'); };
+  }));
+}
+function buyFz() {
+  if (G.fz.n >= FZ_MAX || goldNow() < FZ_PRICE) return;
+  G.sp.push({ id: 'freeze', g: FZ_PRICE, t: Date.now() }); G.fz.n++; save(); sync(true); hud(); renderShop();
+  FX.coins(); FX.float('🧊 +1', 'gold');
+}
+
+/* ===== 도감: 배운 단어를 묶음별로 보고 다시 듣는다. 익힘 단계는 복습 상자 번호로 정한다. ===== */
+let dexOpen = -1;
+function stageOf(r) { return r[0] >= 5 ? '🌳' : r[0] >= 3 ? '🌿' : '🌱'; }
+function weakWords() { return learnedWords().filter(w => G.w[w.id][2] > 0 && G.w[w.id][0] < 4).sort((a, b) => G.w[b.id][2] - G.w[a.id][2]).slice(0, 20); }
+function renderDex() {
+  const c = { '🌱': 0, '🌿': 0, '🌳': 0 }; for (const id in G.w) c[stageOf(G.w[id])]++;
+  const weak = weakWords(), wk = weak.length >= 4;
+  let h = '<div class="stats s3">' + stat('🌱 เพิ่งเรียน', c['🌱']) + stat('🌿 กำลังโต', c['🌿']) + stat('🌳 จำแม่น', c['🌳']) + '</div>'
+    + '<button class="btn big' + (wk ? ' p' : '') + '" id="dxWeak"' + (wk ? '' : ' disabled') + ' style="font-size:17px;margin-bottom:14px">💪 ฝึกคำที่ยังอ่อน' + (wk ? ' ' + weak.length + ' ' + T.words : '') + '<small>약한 단어 모아 풀기</small></button>';
+  BUNDLES.forEach((b, i) => {
+    const n = b.words.filter(w => G.w[w.id]).length; if (!n) return;
+    h += '<div class="dx"><button class="dxh" data-i="' + i + '"><span class="e">' + b.e + '</span><span class="t">' + esc(b.th) + ' <span class="ko">' + esc(b.ko) + '</span></span><span class="c">' + n + ' / ' + b.words.length + ' ' + (dexOpen === i ? '▴' : '▾') + '</span></button>';
+    if (dexOpen === i) h += '<div class="dxw">' + b.words.map(w => G.w[w.id] ? '<button class="dw" data-id="' + esc(w.id) + '"><span class="s">' + stageOf(G.w[w.id]) + '</span><b>' + esc(w.k) + '</b><i>' + (w.e ? w.e + ' ' : '') + esc(w.t) + '</i></button>' : '<div class="dw no">❓</div>').join('') + '</div>';
+    h += '</div>';
+  });
+  const ln = learnedN();
+  h += '<p class="hint" style="text-align:center">' + (ln ? '🔒 ยังไม่ได้เรียนอีก ' + Math.max(TOTAL_WORDS - ln, 0).toLocaleString() + ' ' + T.words + ' · แตะคำเพื่อฟังเสียง' : 'เรียนคำใหม่แล้ว คำจะมาอยู่ที่นี่') + '</p>';
+  $('tDex').innerHTML = h;
+  $('dxWeak').onclick = () => { setTab('Learn'); freePlay(playWeak); };
+  document.querySelectorAll('#tDex .dxh').forEach(b => b.onclick = () => { const i = +b.dataset.i; dexOpen = dexOpen === i ? -1 : i; renderDex(); });
+  document.querySelectorAll('#tDex .dw[data-id]').forEach(b => b.onclick = () => say(WORDS[b.dataset.id].k));
+}
+function playWeak(done) {
+  const ws = weakWords(), known = learnedWords();
+  runQuiz({ items: shuf(ws), key: w => w.id, build: w => wordQ(w, 'listen', known), done: st => result('💪', st.score + ' / ' + ws.length, 'ฝึกคำที่ยังอ่อนเสร็จแล้ว', () => playWeak(done), done) });
 }
 
 /* ===== 아바타와 상점 ===== */
@@ -655,9 +784,19 @@ function needTxt(n) { return { words: 'เรียนครบ ' + n[1] + ' ค
 let shopSlot = 'hair', tryId = null;   // tryId: 아직 안 산 물건을 입어 보는 중
 function renderShop() {
   const s = shopSlot, old = document.querySelector('#tShop .chips'), sl = old ? old.scrollLeft : 0;
-  const eq = Object.assign({}, G.eq); if (tryId) eq[AV.I[tryId][0]] = tryId;
+  const eq = Object.assign({}, G.eq); if (tryId && s !== 'util') eq[AV.I[tryId][0]] = tryId;
   let h = '<div class="shoptop"><div class="avbox">' + avHtml('sAv') + '</div><div class="sinfo" id="sInfo"></div></div><div class="chips">'
-    + AV.SLOTS.map(a => '<button data-s="' + a[0] + '" class="' + (a[0] === s ? 'on' : '') + '">' + a[1] + '<small>' + a[2] + '</small></button>').join('') + '</div><div class="sgrid">';
+    + [['util', '🧊 ไอเทม', '도구']].concat(AV.SLOTS).map(a => '<button data-s="' + a[0] + '" class="' + (a[0] === s ? 'on' : '') + '">' + a[1] + '<small>' + a[2] + '</small></button>').join('') + '</div><div class="sgrid">';
+  const chips = () => { document.querySelector('#tShop .chips').scrollLeft = sl; AV.draw($('sAv'), eq); document.querySelectorAll('#tShop .chips button').forEach(b => b.onclick = () => { shopSlot = b.dataset.s; tryId = null; renderShop(); }); };
+  if (s === 'util') {   // 쉬기권: 입는 물건이 아니라 쓰는 물건
+    const g = goldNow();
+    $('tShop').innerHTML = h + '<button class="it on"><span class="tb none">🧊</span><span class="nm">บัตรพัก 1 วัน</span><span class="pr g"><span class="coin"></span>' + FZ_PRICE + '</span></button></div><p class="hint">วันไหนไม่ได้เรียน บัตรนี้ช่วยรักษา 🔥 วันติดต่อกันไว้ได้ (วันนั้นไม่ได้โกลด์) เก็บได้ไม่เกิน ' + FZ_MAX + ' ใบ</p>';
+    chips();
+    $('sInfo').innerHTML = '<div class="sub">ไอเทม</div><b>บัตรพัก 1 วัน</b><div class="ko">하루 쉬기권</div><div class="sub">มีอยู่ ' + G.fz.n + ' / ' + FZ_MAX + ' ใบ</div>'
+      + (G.fz.n >= FZ_MAX ? '<div class="pr ok">เต็มแล้ว</div>' : '<div class="pr g"><span class="coin"></span>' + FZ_PRICE + '</div>' + (g >= FZ_PRICE ? '<button class="btn p sm" id="sBuy">ซื้อเลย</button>' : '<div class="sub">ขาดอีก ' + (FZ_PRICE - g) + ' ' + T.gold + '</div>'));
+    if ($('sBuy')) $('sBuy').onclick = buyFz;
+    return;
+  }
   if (AV.OPT[s]) h += '<button class="it' + (!eq[s] ? ' on' : '') + '" data-id=""><span class="tb none">✕</span><span class="nm">ไม่ใส่</span><span class="pr">없음</span></button>';
   Object.keys(AV.I).filter(id => AV.I[id][0] === s).forEach(id => {
     const it = AV.I[id], n = needOf(id), own = owned(id);
@@ -665,10 +804,8 @@ function renderShop() {
     h += '<button class="it' + (eq[s] === id ? ' on' : '') + '" data-id="' + id + '">' + (s === 'hc' ? '<span class="tb sw" style="background:' + AV.swatch(id) + '"></span>' : '<canvas class="tb" data-th="' + id + '"></canvas>') + '<span class="nm">' + it[1] + '</span>' + pr + '</button>';
   });
   $('tShop').innerHTML = h + '</div>';
-  document.querySelector('#tShop .chips').scrollLeft = sl;
-  AV.draw($('sAv'), eq);
+  chips();
   document.querySelectorAll('#tShop [data-th]').forEach(c => AV.thumb(c, c.dataset.th));
-  document.querySelectorAll('#tShop .chips button').forEach(b => b.onclick = () => { shopSlot = b.dataset.s; tryId = null; renderShop(); });
   document.querySelectorAll('#tShop .it').forEach(b => b.onclick = () => {
     const id = b.dataset.id;
     if (!id) { delete G.eq[s]; tryId = null; save(); }
@@ -712,6 +849,7 @@ function checkPraise() {
         FX.coins(); FX.fanfare(); FX.confetti(140, ['#ffd166', '#fff3c4', '#ff6fb5', '#a78bfa']);
       });
     });
+    (o.paid || []).forEach(n => { G.gtPaid[n] = 1; });
     save(); hud();
   }).catch(() => { });
 }
@@ -729,7 +867,7 @@ function renderCal() {
   for (i = 0; i < first; i++) h += '<div></div>';
   for (i = 1; i <= nd; i++) {
     k = ym + '-' + p2(i); s = G.days[k] ? G.days[k].s : 0; const a = s >= ATT;
-    h += '<div class="d' + (a ? ' att' : '') + (k === td ? ' td' : '') + '"><div class="n">' + i + '</div>' + (s >= 60 ? '<div class="t">' + Math.floor(s / 60) + ' น.</div>' : '') + (a ? '<span class="coin"></span>' : '') + (s > 0 && !a ? '<i class="pb" style="width:' + (s / ATT * 100) + '%"></i>' : '') + '</div>';
+    h += '<div class="d' + (a ? ' att' : '') + (k === td ? ' td' : '') + '"><div class="n">' + i + '</div>' + (s >= 60 ? '<div class="t">' + Math.floor(s / 60) + ' น.</div>' : '') + (a ? '<span class="coin"></span>' : G.fz.u[k] ? '<span class="fz">🧊</span>' : '') + (s > 0 && !a ? '<i class="pb" style="width:' + (s / ATT * 100) + '%"></i>' : '') + '</div>';
   }
   h += '</div><p class="hint">เรียนครบ 20 นาทีต่อวัน = เช็กชื่อ ได้ ' + G_ATT + ' ' + T.gold + ' เรียนครบ 40 นาที ได้เพิ่มอีก ' + G_ATT2 + ' ' + T.gold + ' เช็กชื่อ 6 วันขึ้นไปในหนึ่งสัปดาห์ (อาทิตย์–เสาร์) ได้โบนัส ' + G_WEEK + ' ' + T.gold + ' และถ้าไม่ขาดเลยทั้งเดือน ได้อีก ' + G_MONTH + ' ' + T.gold + ' เวลาจะนับเฉพาะตอนกำลังทำบทเรียน ถ้าไม่แตะหน้าจอ 2 นาที เวลาจะหยุดนับ</p>';
   $('tCal').innerHTML = h;
@@ -742,13 +880,16 @@ function stat(l, v) { return '<div class="stat"><div class="l">' + l + '</div><d
 function renderMe() {
   const seg = (id, vals, cur, lab) => '<div class="seg" id="' + id + '">' + vals.map((v, i) => '<button data-v="' + v + '" class="' + (v === cur ? 'on' : '') + '">' + (lab ? lab[i] : v) + '</button>').join('') + '</div>';
   $('tMe').innerHTML = '<div class="panel" style="text-align:center"><h2>' + esc(G.nick) + '</h2><button class="btn" id="meNick" style="min-height:0;padding:6px 14px;font-size:14px">เปลี่ยนชื่อเล่น</button></div>'
-    + '<div class="stats">' + stat('เวลาเรียนทั้งหมด', fmtT(totSec())) + stat('เช็กชื่อต่อเนื่อง', '🔥 ' + streakNow() + ' วัน') + stat('วันที่เช็กชื่อ', attDays() + ' วัน') + stat('คำที่เรียนแล้ว', learnedN() + ' ' + T.words) + stat('คำที่จำแม่น 🌳', strongN() + ' ' + T.words) + stat('ฝึกพูดไปแล้ว', spokenN() + ' ครั้ง') + '</div>'
+    + '<div class="stats">' + stat('เวลาเรียนทั้งหมด', fmtT(totSec())) + stat('เช็กชื่อต่อเนื่อง', '🔥 ' + streakNow() + ' วัน') + stat('วันที่เช็กชื่อ', attDays() + ' วัน') + stat('คำที่เรียนแล้ว', learnedN() + ' ' + T.words) + stat('คำที่จำแม่น 🌳', strongN() + ' ' + T.words) + stat('ฝึกพูดไปแล้ว', spokenN() + ' ครั้ง') + stat('ชนะด่าน', '🏆 ' + Object.keys(G.gt).length + ' / ' + GATES.length) + stat('บัตรพัก', '🧊 ' + G.fz.n + ' ใบ') + '</div>'
     + '<div class="panel"><div class="hrow"><span class="coin" style="width:44px;height:44px"></span><div style="flex:1"><div class="sub" style="margin:0">โกลด์ของฉัน</div><div style="font-size:28px;font-weight:800;color:var(--gold)">' + goldNow() + '</div></div></div><div class="row"><button class="btn g" id="meShop">🛍️ ไปร้านแต่งตัว <span class="ko">상점</span></button></div></div>'
+    + '<div class="panel"><b>🚪 ด่านและรางวัล</b> <span class="ko">관문과 상금</span>' + GATES.map(g => { const p = G.gt[g[0]]; return '<div class="prow"' + (p ? ' data-gt="' + g[0] + '"' : '') + '><div><b>' + g[0].toLocaleString() + ' ' + T.words + '</b>' + (p ? ' <span class="sub">' + p.k + ' · ' + p.s + '/' + EXAM_N + '</span>' : '') + '</div><span class="pg">' + g[1].toLocaleString() + ' ฿ ' + (p ? (G.gtPaid[g[0]] ? '💵' : '🏆') : '🔒') + '</span></div>'; }).join('')
+    + '<p class="hint">🏆 ผ่านแล้ว (แตะเพื่อดูใบประกาศ) · 💵 ได้รับเงินแล้ว<br>โบนัสก่อนไปเกาหลี: ' + GATE_BONUS.map(b => 'ผ่านด่าน ' + b[0].toLocaleString() + ' คำ +' + b[1].toLocaleString() + ' ฿').join(' · หรือ ') + '</p></div>'
     + (G.pr.length ? '<div class="panel"><b>💌 คำชมที่ได้รับ</b> <span class="ko">받은 칭찬</span>' + G.pr.slice(-8).reverse().map(x => '<div class="prow"><div><b>' + esc(x.f) + '</b><br>' + esc(x.m) + '</div><span class="pg">+' + x.g + '</span></div>').join('') + '</div>' : '')
     + '<div class="panel"><b>ตั้งค่า</b><div class="setrow" style="margin-top:8px"><span>คำใหม่ต่อวัน</span>' + seg('sNw', [10, 15, 20], G.set.nw) + '</div><div class="setrow"><span>แสดงคำอ่านไทยทุกคำ</span>' + seg('sTr', [true, false], G.set.tr, ['เปิด', 'ปิด']) + '</div><div class="setrow"><span>เสียงเอฟเฟกต์</span>' + seg('sSnd', [true, false], G.set.snd, ['เปิด', 'ปิด']) + '</div></div>'
     + (SHEET_URL || !canSave ? '<div class="panel" style="text-align:center"><div class="sub">รหัสกู้คืน <span class="ko">복구 코드</span></div><div class="code">' + G.dev + '</div><p class="hint">' + (canSave ? 'จดรหัสนี้ไว้ ถ้าข้อมูลในเครื่องหาย ใช้รหัสนี้กู้คืนได้' : '⚠ เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้ ถ้าเป็นโหมดส่วนตัวให้เปิดแบบปกติ') + (G.lastSync ? '<br>ส่งข้อมูลล่าสุด ' + new Date(G.lastSync).toLocaleString('th-TH') : '') + '</p></div>' : '')
     + '<p class="hint" style="text-align:center">คำศัพท์และคำแปลจาก 국립국어원 한국어기초사전 (krdict.korean.go.kr) · CC BY-SA 2.0 KR</p>';
   $('meNick').onclick = () => nickDlg(false); $('meShop').onclick = () => setTab('Shop');
+  document.querySelectorAll('#tMe [data-gt]').forEach(r => r.onclick = () => openDlg(certHtml(+r.dataset.gt, false), () => { $('go').onclick = closeDlg; avNow('eAv', 'face_star'); }));
   const bindSeg = (id, fn) => $(id).querySelectorAll('button').forEach(b => b.onclick = () => { fn(b.dataset.v); save(); renderMe(); });
   bindSeg('sNw', v => G.set.nw = +v); bindSeg('sTr', v => G.set.tr = v === 'true'); bindSeg('sSnd', v => { G.set.snd = v === 'true'; $('sndBtn').textContent = G.set.snd ? '🔊' : '🔇'; });
 }
@@ -787,9 +928,9 @@ function welcome() {
 
 /* ===== 탭 ===== */
 function setTab(t) {
-  tab = t; tryId = null; ['Learn', 'Shop', 'Cal', 'Me'].forEach(x => $('t' + x).hidden = x !== t);
+  tab = t; tryId = null; ['Learn', 'Shop', 'Dex', 'Cal', 'Me'].forEach(x => $('t' + x).hidden = x !== t);
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
-  if (t === 'Cal') renderCal(); if (t === 'Me') renderMe(); if (t === 'Shop') renderShop(); if (t === 'Learn' && !inAct) home();
+  if (t === 'Cal') renderCal(); if (t === 'Me') renderMe(); if (t === 'Shop') renderShop(); if (t === 'Dex') renderDex(); if (t === 'Learn' && !inAct) home();
   window.scrollTo(0, 0);
 }
 
@@ -799,6 +940,7 @@ function sync(force) {
   if (!SHEET_URL || !G.nick || CHECK) return;
   const t = Date.now(); if (!force && t - (G.lastSync || 0) < 60000) return;
   if (G.rq.length) { const r = G.rq.slice(); post(JSON.stringify({ type: 'report', dev: G.dev, nick: G.nick, rows: r }), () => { G.rq = G.rq.filter(x => r.indexOf(x) < 0); save(); }); }
+  GATES.forEach(g => { const p = G.gt[g[0]]; if (p && !G.gtSent[g[0]]) post(JSON.stringify({ type: 'gate', dev: G.dev, nick: G.nick, gate: g[0], score: p.s, date: p.k, phoneTime: p.t }), () => { G.gtSent[g[0]] = 1; save(); }); });
   const rows = [], sig = {};
   for (const k in G.days) { const d = G.days[k]; sig[k] = [Math.floor(d.s / 60), d.nw, d.rv, d.sp].join('|'); if (G.syn[k] !== sig[k] && (d.s >= 60 || d.rv || d.nw)) rows.push({ date: k, min: Math.floor(d.s / 60), att: att(k), gold: dayGold(k), nw: d.nw, rv: d.rv, ok: d.ok, sp: d.sp }); }
   rows.sort((a, b) => a.date < b.date ? -1 : 1);
