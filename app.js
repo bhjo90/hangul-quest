@@ -1,0 +1,719 @@
+'use strict';
+/* Hangul Quest: 태국어 화자를 위한 한국어 단어 게임.
+   단어 자료는 words/<번호>.json(국립국어원 한국어기초사전, CC BY-SA 2.0 KR), 생존 문장은 words/sentences.json. */
+
+/* ===== 설정 ===== */
+const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) || location.protocol === 'file:';
+const SHEET_LIVE = '';                       // 구글 Apps Script 웹 앱 주소. 배포한 뒤 채운다.
+const SHEET_URL = LOCAL ? '' : SHEET_LIVE;   // 로컬에서 시험할 때는 시트로 보내지 않는다.
+const CHECK = /(^|[?&])check(=|&|$)/.test(location.search);   // 어른 확인용: 기록하지 않는다.
+const KEY = 'hangul-quest.v1';
+const PACKS = 1;                             // words/1.json … words/<PACKS>.json
+const ATT = 1200, ATT2 = 2400;               // 출석 20분, 추가 보상 40분(초)
+const G_ATT = 100, G_ATT2 = 50, G_WEEK = 200, G_MONTH = 500;
+const GOAL_DATE = '2027-04-01', GOAL_WORDS = 1500;
+const IV = [0, 1, 2, 4, 8, 16, 32, 64];      // 상자별 복습 간격(일)
+
+/* ===== 화면 글(태국어) ===== */
+const T = {
+  next: 'ต่อไป', cont: 'เรียนต่อ', toHome: 'กลับหน้าแรก', listen: 'ฟัง', right: 'ถูกต้อง! ', again: 'ลองอีกครั้งนะ',
+  qListen: 'ฟังแล้วเลือกความหมาย', qRead: 'คำนี้ภาษาเกาหลีคือคำไหน', newWord: 'คำใหม่',
+  hgA: 'ฟังแล้วเลือกตัวอักษร', hgB: 'ตัวนี้อ่านว่าอะไร', report: 'คำแปลแปลกไหม? แจ้งได้ที่นี่', reported: 'ส่งแล้ว ขอบคุณนะ',
+  speakQ: 'ฟัง แล้วพูดตาม', model: 'ต้นแบบ', mine: 'เสียงฉัน', micHint: 'กดไมค์แล้วพูด', recOn: 'กำลังอัด… กดอีกครั้งเพื่อหยุด',
+  recDone: 'เทียบเสียงตัวเองกับต้นแบบดูนะ', noMic: 'ใช้ไมค์ไม่ได้ พูดออกเสียงดังๆ แล้วกดต่อไปได้เลย', skip: 'ข้าม ›',
+  matchQ: 'จับคู่คำกับความหมาย', stepDone: 'เยี่ยมมาก!', nextIs: 'ต่อไป:', allDone: 'จบบทเรียนวันนี้แล้ว!',
+  noVoice: 'ไม่พบเสียงภาษาเกาหลีในเครื่อง ไปที่ การตั้งค่า > การช่วยการเข้าถึง > เนื้อหาที่อ่านออกเสียง > เสียง > เกาหลี แล้วดาวน์โหลดเสียง',
+  min: 'นาที', gold: 'โกลด์', words: 'คำ'
+};
+const STEP = {
+  h: ['🔤', 'ฮันกึล', '한글'], r: ['🔁', 'ทบทวน', '복습'], n: ['✨', 'คำใหม่', '새 단어'], s: ['🎙', 'ฝึกพูด', '말하기']
+};
+
+/* ===== 작은 도구 ===== */
+const $ = id => document.getElementById(id);
+const stage = $('stage');
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function shuf(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function p2(n) { return (n < 10 ? '0' : '') + n; }
+function dk(t) { const d = new Date(t); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+function kd(k) { const a = k.split('-'); return new Date(+a[0], +a[1] - 1, +a[2]); }
+function dayNum(k) { const a = k.split('-'); return Math.round(Date.UTC(+a[0], +a[1] - 1, +a[2]) / 864e5); }
+function todayK() { return dk(Date.now()); }
+function todayN() { return dayNum(todayK()); }
+function prevK(k) { const d = kd(k); return dk(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).getTime()); }
+function fmtT(s) { const m = Math.floor(s / 60); if (m < 60) return m + ' ' + T.min; return Math.floor(m / 60) + ' ชม. ' + (m % 60 ? (m % 60) + ' ' + T.min : ''); }
+
+/* ===== 저장 ===== */
+let G, canSave = true;
+function newDev() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', a = new Uint8Array(6); crypto.getRandomValues(a); return Array.from(a, x => A[x % A.length]).join(''); }
+function norm(d) {
+  d = d && d.days ? d : { days: {} };
+  d.v = 1; d.nick = d.nick || ''; d.dev = d.dev || newDev();
+  d.w = d.w || {};            // 단어 id → [상자, 다음 복습 날 번호, 틀린 횟수]
+  d.hg = d.hg || 0;           // 끝낸 한글 과 수
+  d.sn = d.sn || 0;           // 다음에 배울 생존 문장 자리
+  d.ln = d.ln || { k: '', ids: [] };   // 가장 최근에 배운 새 단어(말하기에서 씀)
+  d.set = Object.assign({ nw: 10, snd: true, tr: false }, d.set || {});
+  d.bs = d.bs || {};          // 이미 축하한 보너스
+  d.pr = d.pr || [];          // 칭찬 골드(2차)
+  d.sp = d.sp || [];          // 쓴 골드(2차)
+  d.syn = d.syn || {}; d.rq = d.rq || []; d.best = d.best || {};
+  return d;
+}
+function load() {
+  if (CHECK) { canSave = false; G = norm({ nick: 'ตรวจสอบ', days: {} }); return; }
+  let d = null;
+  try { localStorage.setItem(KEY + '.t', '1'); localStorage.removeItem(KEY + '.t'); d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { canSave = false; }
+  G = norm(d);
+}
+function save() { if (CHECK) return; try { localStorage.setItem(KEY, JSON.stringify(G)); canSave = true; } catch (e) { canSave = false; } }
+function day() { const k = todayK(); return G.days[k] || (G.days[k] = { s: 0, nw: 0, rv: 0, ok: 0, sp: 0, c: {} }); }
+
+/* ===== 출석·골드 ===== */
+function att(k) { const x = G.days[k]; return !!x && x.s >= ATT; }
+function dayGold(k) { const x = G.days[k]; return x ? (x.s >= ATT ? G_ATT : 0) + (x.s >= ATT2 ? G_ATT2 : 0) : 0; }
+function runBefore(k) { let n = 0; k = prevK(k); while (att(k)) { n++; k = prevK(k); } return n; }
+function streakNow() { const k = todayK(); return att(k) ? runBefore(k) + 1 : runBefore(k); }
+function attDays() { let n = 0; for (const k in G.days) if (att(k)) n++; return n; }
+/* 보너스: 달력 한 줄(일~토)에 6일 이상 출석하면 다음 일요일에, 한 달을 하루도 빠짐없이 출석하면 그 달 마지막 날에 준다. */
+function bonuses() {
+  const B = [], seen = {}, td = todayK();
+  for (const k in G.days) {
+    if (!att(k)) continue;
+    const d = kd(k), y = d.getFullYear(), m = d.getMonth(), e = d.getDate() - d.getDay() + 7;
+    const s = dk(new Date(y, m, e).getTime());
+    let id = 'w' + s, n, i;
+    if (!seen[id]) { seen[id] = 1; for (n = 0, i = 1; i <= 7; i++) if (att(dk(new Date(y, m, e - i).getTime()))) n++; if (n >= 6 && s <= td) B.push({ id, d: s, g: G_WEEK }); }
+    id = 'm' + k.slice(0, 7);
+    if (!seen[id]) { seen[id] = 1; const nd = new Date(y, m + 1, 0).getDate(); for (n = 0, i = 1; i <= nd; i++) if (att(dk(new Date(y, m, i).getTime()))) n++; if (n === nd) B.push({ id, d: k.slice(0, 8) + p2(nd), g: G_MONTH }); }
+  }
+  return B;
+}
+function earned() { let g = 0; for (const k in G.days) g += dayGold(k); bonuses().forEach(b => g += b.g); G.pr.forEach(p => g += p.g || 0); return g; }
+function goldNow() { return earned() - G.sp.reduce((a, x) => a + (x.g || 0), 0); }
+function totSec() { let s = 0; for (const k in G.days) s += G.days[k].s; return s; }
+function learnedN() { return Object.keys(G.w).length; }
+function strongN() { let n = 0; for (const id in G.w) if (G.w[id][0] >= 3) n++; return n; }
+function spokenN() { let n = 0; for (const k in G.days) n += G.days[k].sp || 0; return n; }
+
+/* ===== 한글 → 태국 글자 발음 표기 ===== */
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+const JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const TH_C1 = { ㄱ: 'ค', ㄷ: 'ท', ㅂ: 'พ', ㅈ: 'ช' };   // 낱말 첫머리의 예사소리
+const TH_C = { ㄱ: 'ก', ㄲ: 'ก', ㄴ: 'น', ㄷ: 'ด', ㄸ: 'ต', ㄹ: 'ร', ㅁ: 'ม', ㅂ: 'บ', ㅃ: 'ป', ㅅ: 'ซ', ㅆ: 'ซ', ㅇ: 'อ', ㅈ: 'จ', ㅉ: 'จ', ㅊ: 'ช', ㅋ: 'ค', ㅌ: 'ท', ㅍ: 'พ', ㅎ: 'ฮ' };
+const TH_F = { ㄱ: 'ก', ㄲ: 'ก', ㅋ: 'ก', ㄳ: 'ก', ㄺ: 'ก', ㄴ: 'น', ㄵ: 'น', ㄶ: 'น', ㄷ: 'ด', ㅅ: 'ด', ㅆ: 'ด', ㅈ: 'ด', ㅊ: 'ด', ㅌ: 'ด', ㅎ: 'ด', ㄹ: 'ล', ㄼ: 'ล', ㄽ: 'ล', ㄾ: 'ล', ㅀ: 'ล', ㅁ: 'ม', ㄻ: 'ม', ㅂ: 'บ', ㅍ: 'บ', ㅄ: 'บ', ㄿ: 'บ', ㅇ: 'ง' };
+// 모음: [앞에 붙는 반모음, 바탕 모음]
+const TH_V = { ㅏ: ['', 'a'], ㅐ: ['', 'ae'], ㅑ: ['ย', 'a'], ㅒ: ['ย', 'ae'], ㅓ: ['', 'eo'], ㅔ: ['', 'e'], ㅕ: ['ย', 'eo'], ㅖ: ['ย', 'e'], ㅗ: ['', 'o'], ㅘ: ['ว', 'a'], ㅙ: ['ว', 'ae'], ㅚ: ['ว', 'e'], ㅛ: ['ย', 'o'], ㅜ: ['', 'u'], ㅝ: ['ว', 'eo'], ㅞ: ['ว', 'e'], ㅟ: ['ว', 'i'], ㅠ: ['ย', 'u'], ㅡ: ['', 'eu'], ㅢ: ['', 'ui'], ㅣ: ['', 'i'] };
+function hsplit(ch) { const c = ch.charCodeAt(0) - 0xAC00; return c < 0 || c > 11171 ? null : [CHO[Math.floor(c / 588)], JUNG[Math.floor(c % 588 / 28)], JONG[c % 28]]; }
+function hjoin(c, v, f) { return String.fromCharCode(0xAC00 + CHO.indexOf(c) * 588 + JUNG.indexOf(v) * 28 + JONG.indexOf(f || '')); }
+function thSyl(ch, first, prevF) {
+  const j = hsplit(ch); if (!j) return ch;
+  const [c, v, f] = j, [gl, base] = TH_V[v], F = f ? TH_F[f] : '';
+  let C = (first && TH_C1[c]) || TH_C[c];
+  if (c === 'ㄹ' && prevF === 'ㄹ') C = 'ล';
+  if ((c === 'ㅅ' || c === 'ㅆ') && (gl === 'ย' || v === 'ㅣ' || v === 'ㅟ')) C = 'ช';
+  const lead = base === 'o' || base === 'ae' || base === 'e';   // 태국 글자에서 자음 앞에 쓰는 모음
+  let head = C, mid = '';
+  if (gl) { if (c === 'ㅇ') head = gl; else if (lead) mid = gl; else head = C + gl; }
+  const L = { o: 'โ', ae: 'แ', e: 'เ' }[base];
+  if (lead) return gl && c !== 'ㅇ' ? C + L + mid + F : L + head + F;
+  if (base === 'a') return head + (F ? 'ั' + F : 'า');
+  if (base === 'eo') return head + (F ? '็อ' + F : 'อ');
+  if (base === 'u') return head + (F ? 'ุ' + F : 'ู');
+  if (base === 'eu') return head + (F ? 'ึ' + F : 'ือ');
+  if (base === 'i') return head + (F ? 'ิ' + F : 'ี');
+  return head + 'ึย' + F;   // ㅢ
+}
+/* 발음(한글로 적은 것)을 음절별 태국 글자 배열로 바꾼다. 띄어쓰기 뒤는 낱말 첫머리로 본다. */
+function thSyls(pron) {
+  const out = []; let first = true, prevF = '';
+  for (const ch of pron) {
+    const j = hsplit(ch);
+    if (!j) { first = true; prevF = ''; continue; }
+    out.push(thSyl(ch, first, prevF)); first = false; prevF = j[2];
+  }
+  return out;
+}
+function thai(pron) { return thSyls(pron).join('-'); }
+
+/* ===== 한글 과정 ===== */
+/* items: [화면에 보이는 글자, 소리 낼 글자, 태국 글자 소리, 헷갈리는 소리 묶음]. jc·jv·jf는 이 과를 끝내면 읽을 수 있게 되는 첫소리·모음·받침. */
+const HG = [
+  { th: 'สระพื้นฐาน 1', ko: '모음 1', jv: 'ㅏㅓㅗㅜㅡㅣ', tip: 'สระพื้นฐาน 6 ตัว ตัว ㅇ ที่อยู่ข้างหน้าไม่มีเสียง เป็นแค่ที่วางสระ เช่น 아 = อา',
+    items: [['ㅏ', '아', 'อา'], ['ㅓ', '어', 'ออ'], ['ㅗ', '오', 'โอ'], ['ㅜ', '우', 'อู'], ['ㅡ', '으', 'อือ'], ['ㅣ', '이', 'อี']] },
+  { th: 'สระพื้นฐาน 2', ko: '모음 2', jv: 'ㅑㅕㅛㅠㅐㅔ', tip: 'เพิ่มขีดอีกหนึ่งขีด = เพิ่มเสียง ย ข้างหน้า เช่น ㅏ (อา) → ㅑ (ยา) ส่วน ㅐ กับ ㅔ ออกเสียงเกือบเหมือนกัน',
+    items: [['ㅑ', '야', 'ยา'], ['ㅕ', '여', 'ยอ'], ['ㅛ', '요', 'โย'], ['ㅠ', '유', 'ยู'], ['ㅐ', '애', 'แอ', 'E'], ['ㅔ', '에', 'เอ', 'E']] },
+  { th: 'พยัญชนะ 1', ko: '자음 1', jc: 'ㄱㄴㄷㄹㅁ', tip: 'พยัญชนะ 5 ตัวแรก ㄱ กับ ㄷ ถ้าอยู่ต้นคำเสียงจะคล้าย ค ท ถ้าอยู่กลางคำจะคล้าย ก ด',
+    items: [['ㄱ', '가', 'ค / ก'], ['ㄴ', '나', 'น'], ['ㄷ', '다', 'ท / ด'], ['ㄹ', '라', 'ร / ล'], ['ㅁ', '마', 'ม']] },
+  { th: 'พยัญชนะ 2', ko: '자음 2', jc: 'ㅂㅅㅇㅈㅎ', tip: 'ㅇ ถ้าอยู่หน้าสระจะไม่มีเสียง ส่วน ㅅ ออกเสียง ซ แต่ถ้าอยู่หน้าสระ ㅣ จะเป็น ช (시 = ชี)',
+    items: [['ㅂ', '바', 'พ / บ'], ['ㅅ', '사', 'ซ'], ['ㅇ', '아', 'ไม่มีเสียง'], ['ㅈ', '자', 'ช / จ'], ['ㅎ', '하', 'ฮ']] },
+  { th: 'ผสมคำ 1', ko: '글자 조합 1', tip: 'ภาษาเกาหลีเขียนพยัญชนะกับสระรวมกันเป็นหนึ่งช่อง สระตั้ง (ㅏ ㅓ ㅣ) อยู่ทางขวา สระนอน (ㅗ ㅜ ㅡ) อยู่ข้างล่าง ลองอ่านดูนะ',
+    cons: 'ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅎ', vows: 'ㅏㅓㅗㅜㅡㅣ' },
+  { th: 'พยัญชนะลมแรง', ko: '거센소리', jc: 'ㅋㅌㅍㅊ', tip: 'เพิ่มขีดอีกหนึ่งขีด = พ่นลมแรงขึ้น ㄱ→ㅋ ㄷ→ㅌ ㅂ→ㅍ ㅈ→ㅊ',
+    items: [['ㅋ', '카', 'ค (ลมแรง)'], ['ㅌ', '타', 'ท (ลมแรง)'], ['ㅍ', '파', 'พ (ลมแรง)'], ['ㅊ', '차', 'ช (ลมแรง)']] },
+  { th: 'พยัญชนะเสียงหนัก', ko: '된소리', jc: 'ㄲㄸㅃㅆㅉ', tip: 'เขียนซ้ำสองตัว = เสียงหนัก ไม่มีลม เหมือน ก ต ป จ ในภาษาไทย',
+    items: [['ㄲ', '까', 'ก (เสียงหนัก)'], ['ㄸ', '따', 'ต'], ['ㅃ', '빠', 'ป'], ['ㅆ', '싸', 'ซ (เสียงหนัก)'], ['ㅉ', '짜', 'จ (เสียงหนัก)']] },
+  { th: 'ผสมคำ 2', ko: '글자 조합 2', tip: 'อ่านพยัญชนะทุกตัวกับสระที่เรียนมาแล้ว',
+    cons: CHO, vows: 'ㅏㅓㅗㅜㅡㅣㅑㅕㅛㅠㅐㅔ' },
+  { th: 'สระผสม 1', ko: '복모음 1', jv: 'ㅘㅝㅚㅟㅢ', tip: 'สระผสม = สระสองตัวรวมกัน ㅗ+ㅏ = ㅘ (วา)  ㅜ+ㅓ = ㅝ (วอ)',
+    items: [['ㅘ', '와', 'วา'], ['ㅝ', '워', 'วอ'], ['ㅚ', '외', 'เว', 'WE'], ['ㅟ', '위', 'วี'], ['ㅢ', '의', 'อึย']] },
+  { th: 'สระผสม 2', ko: '복모음 2', jv: 'ㅒㅖㅙㅞ', tip: 'ㅙ ㅞ ㅚ ออกเสียงเกือบเหมือนกันหมด ไม่ต้องกังวล จำรูปร่างไว้ก็พอ',
+    items: [['ㅒ', '얘', 'แย', 'YE'], ['ㅖ', '예', 'เย', 'YE'], ['ㅙ', '왜', 'แว', 'WE'], ['ㅞ', '웨', 'เว', 'WE']] },
+  { th: 'ตัวสะกด 1', ko: '받침 1', jf: 'ㄴㅁㅇㄹ', tip: 'ตัวสะกด (받침) คือพยัญชนะที่อยู่ข้างล่างสุดของช่อง ㅇ เมื่อเป็นตัวสะกดออกเสียง ง',
+    items: [['안', '안', 'อัน'], ['암', '암', 'อัม'], ['앙', '앙', 'อัง'], ['알', '알', 'อัล'], ['온', '온', 'โอน'], ['울', '울', 'อุล']] },
+  { th: 'ตัวสะกด 2', ko: '받침 2', jf: 'ㄱㄷㅂㅅㅈㅊㅋㅌㅍㅎㄲㅆ', tip: 'ตัวสะกดมีเสียงแค่ 7 เสียง ㅅ ㅈ ㅊ ㅌ ㅎ เมื่อเป็นตัวสะกดจะออกเสียง ด ทั้งหมด',
+    items: [['악', '악', 'อัก'], ['닫', '닫', 'ทัด'], ['밥', '밥', 'พับ'], ['옷', '옷', 'โอด'], ['낮', '낮', 'นัด'], ['꽃', '꽃', 'โกด']] },
+  { th: 'อ่านคำ 1', ko: '단어 읽기 1', tip: 'อ่านคำจริงที่เรียนมาแล้ว ไม่มีคำอ่านภาษาไทยช่วยแล้วนะ', words: 0 },
+  { th: 'อ่านคำ 2', ko: '단어 읽기 2', tip: 'อ่านคำจริงอีกรอบ ครั้งนี้คำยาวขึ้นนิดหน่อย', words: 1 }
+];
+function hgPool(i) {
+  const L = HG[i];
+  if (L.items) return L.items.map(a => ({ g: a[0], syl: a[1], label: a[2], key: a[3] || a[2] }));
+  if (L.cons) {
+    const seen = {}, out = [];
+    while (out.length < 14) {
+      const s = hjoin(L.cons[Math.floor(Math.random() * L.cons.length)], L.vows[Math.floor(Math.random() * L.vows.length)]);
+      if (seen[s]) continue; seen[s] = 1;
+      const lb = thSyl(s, true, '');
+      out.push({ g: s, syl: s, label: lb, key: lb.replace(/แ/g, 'เ') });
+    }
+    return out;
+  }
+  // 단어 읽기: 적힌 대로 소리 나는 짧은 단어만 고른다.
+  const ws = ORDER.map(id => WORDS[id]).filter(w => w.k === w.p && w.k.length >= 2 && w.k.length <= (L.words ? 4 : 2));
+  return shuf(ws).slice(0, 14).map(w => ({ g: w.k, syl: w.k, label: thai(w.p), key: thai(w.p).replace(/แ/g, 'เ') }));
+}
+function learnedJamo() {
+  const c = new Set(), v = new Set(), f = new Set();
+  for (let i = 0; i < G.hg && i < HG.length; i++) { for (const x of HG[i].jc || '') c.add(x); for (const x of HG[i].jv || '') v.add(x); for (const x of HG[i].jf || '') f.add(x); }
+  return { c, v, f };
+}
+function canRead() { return G.hg >= 5; }
+
+/* ===== 단어 자료 ===== */
+const WORDS = {}, ORDER = [], BUNDLES = []; let SENT = [];
+async function loadWords() {
+  for (let n = 1; n <= PACKS; n++) {
+    const d = await (await fetch('words/' + n + '.json', { cache: 'no-cache' })).json();
+    d.bundles.forEach(b => { const bi = BUNDLES.length; BUNDLES.push(b); b.words.forEach(w => { w.b = bi; WORDS[w.id] = w; ORDER.push(w.id); }); });
+  }
+  SENT = await (await fetch('words/sentences.json', { cache: 'no-cache' })).json();
+}
+/* 한글을 음절마다 세우고 그 아래 태국 글자 발음을 단다. 이미 읽을 수 있는 음절의 표기는 가린다(단추로 다시 켠다). */
+function wordHtml(w, small) {
+  const ks = [...w.k].filter(ch => hsplit(ch) || ch === ' '), ps = thSyls(w.p || w.k), J = learnedJamo();
+  const nk = ks.filter(ch => ch !== ' ').length;
+  let h = '<div class="hw' + (small ? ' sm' : '') + (G.set.tr ? ' all' : '') + '">', i = 0;
+  if (nk !== ps.length) return h + '<span class="sy"><b>' + esc(w.k) + '</b><i>' + esc(ps.join('-')) + '</i></span></div>';
+  ks.forEach(ch => {
+    if (ch === ' ') { h += '<span class="sy gap"></span>'; return; }
+    const j = hsplit(ch), ok = J.c.has(j[0]) && J.v.has(j[1]) && (!j[2] || J.f.has(j[2]));
+    h += '<span class="sy"><b>' + ch + '</b><i' + (ok ? ' class="hid"' : '') + '>' + ps[i++] + '</i></span>';
+  });
+  return h + '</div>';
+}
+
+/* ===== 소리: 폰 내장 한국어 읽어 주기 ===== */
+let voice = null, voiceWarned = false;
+function pickVoice() {
+  if (!window.speechSynthesis) return;
+  const vs = speechSynthesis.getVoices().filter(v => /^ko/i.test(v.lang));
+  voice = vs.find(v => /premium|enhanced|고품질/i.test(v.name)) || vs.find(v => v.localService) || vs[0] || null;
+}
+function say(text, slow) {
+  if (!window.speechSynthesis) return;
+  try {
+    if (!voice) pickVoice();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.replace(/[?,]/g, ' '));
+    u.lang = 'ko-KR'; if (voice) u.voice = voice; u.rate = slow ? 0.55 : 0.9;
+    speechSynthesis.speak(u);
+    if (!voice && !voiceWarned && speechSynthesis.getVoices().length) { voiceWarned = true; toast(T.noVoice, 7000); }
+  } catch (e) { /* 소리가 안 나도 학습은 이어 간다 */ }
+}
+function stopSay() { try { speechSynthesis.cancel(); } catch (e) { } }
+
+/* ===== 효과음(Web Audio 합성)과 화면 연출 ===== */
+const FX = (function () {
+  let ac = null, out = null, nb = null, cv, cx, P = [], raf = 0;
+  const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SC = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98, 1760, 2093, 2349.32, 2637.02, 3135.96];
+  function A() {
+    if (!G || !G.set.snd) return null;
+    try {
+      if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ac = new C(); const cp = ac.createDynamicsCompressor(); out = ac.createGain(); out.gain.value = 0.8; out.connect(cp); cp.connect(ac.destination); }
+      if (ac.state === 'suspended') ac.resume();
+      return ac;
+    } catch (e) { return null; }
+  }
+  function tone(f, t0, d, type, v, f2) { const a = A(); if (!a) return; const t = a.currentTime + t0, o = a.createOscillator(), g = a.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(out); o.start(t); o.stop(t + d + 0.03); }
+  function noise(t0, d, v, fq) { const a = A(); if (!a) return; if (!nb) { nb = a.createBuffer(1, a.sampleRate, a.sampleRate); const x = nb.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; } const t = a.currentTime + t0, s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); s.buffer = nb; f.type = 'highpass'; f.frequency.value = fq; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random() * 0.4, d + 0.05); }
+  function anim(el, c) { if (!el || RM) return; el.classList.remove('pop', 'shake'); void el.offsetWidth; el.classList.add(c); }
+  function float(txt, cls) { const d = document.createElement('div'); d.className = 'ft ' + (cls || ''); d.textContent = txt; document.body.appendChild(d); setTimeout(() => d.remove(), 1100); }
+  function confetti(n, cols) {
+    if (RM) return; cols = cols || ['#a78bfa', '#ff6fb5', '#ffd166', '#5fe3a1', '#7c4dff', '#ffffff'];
+    if (!cv) { cv = $('fxc'); cx = cv.getContext('2d'); }
+    const dpr = window.devicePixelRatio || 1, w = innerWidth, h = innerHeight; cv.width = w * dpr; cv.height = h * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let i = 0; i < n; i++) P.push({ x: w / 2 + (Math.random() - 0.5) * 60, y: h * 0.38, vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 15 - 5, r: Math.random() * 6 + 5, c: cols[i % cols.length], a: Math.random() * 6.3, va: (Math.random() - 0.5) * 0.4, l: 1 });
+    if (!raf) raf = requestAnimationFrame(step);
+    function step() { cx.clearRect(0, 0, w, h); P = P.filter(p => p.l > 0 && p.y < h + 30); P.forEach(p => { p.vy += 0.42; p.vx *= 0.985; p.x += p.vx; p.y += p.vy; p.a += p.va; p.l -= 0.007; cx.save(); cx.globalAlpha = Math.min(1, p.l * 2); cx.translate(p.x, p.y); cx.rotate(p.a); cx.fillStyle = p.c; cx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); cx.restore(); }); raf = P.length ? requestAnimationFrame(step) : 0; }
+  }
+  function fanfare() { [392, 392, 392].forEach((f, i) => tone(f, i * 0.13, 0.12, 'triangle', 0.25)); [523.25, 659.25, 783.99, 1046.5].forEach(f => tone(f, 0.42, 1.1, 'triangle', 0.16)); noise(0.42, 1.2, 0.12, 5500); }
+  return {
+    float, confetti, fanfare,
+    tap() { tone(520, 0, 0.045, 'sine', 0.14, 260); },
+    right(c) {
+      const i = Math.min(Math.max(c, 1) - 1, 11); tone(SC[i], 0, 0.14, 'triangle', 0.34); tone(SC[i + 2], 0.085, 0.38, 'triangle', 0.38);
+      anim(document.querySelector('#stage .card'), 'pop');
+      if (c >= 5 && c % 5 === 0) { float(c + ' COMBO!', 'combo'); confetti(70); } else if (c >= 2) float(c + ' COMBO');
+    },
+    wrong() { tone(310, 0, 0.16, 'square', 0.08, 150); tone(200, 0, 0.2, 'sine', 0.24, 100); anim(document.querySelector(dlgOn ? '#box' : '#stage .card'), 'shake'); },
+    coins() { for (let i = 0; i < 12; i++) { const f = 1800 + Math.random() * 1600, t = i * 0.055; tone(f, t, 0.12, 'square', 0.05); tone(f * 1.5, t + 0.03, 0.18, 'sine', 0.09); } },
+    done() { tone(523.25, 0, 0.12, 'triangle', 0.3); tone(659.25, 0.1, 0.12, 'triangle', 0.3); tone(783.99, 0.2, 0.3, 'triangle', 0.32); }
+  };
+})();
+
+/* ===== 대화 상자와 축하 대기열 ===== */
+let dlgOn = false; const CQ = [];
+function openDlg(html, fn) { $('box').innerHTML = html; $('dlg').hidden = false; dlgOn = true; if (fn) fn(); }
+function closeDlg() { $('dlg').hidden = true; dlgOn = false; lastAct = Date.now(); if (CQ.length) setTimeout(nextC, 300); }
+function celebrate(fn) { CQ.push(fn); if (!dlgOn) nextC(); }
+function nextC() { if (dlgOn) return; const f = CQ.shift(); if (f) f(); }
+function okBtn(t) { return '<div class="row"><button class="btn p g" id="dOk">' + t + '</button></div>'; }
+function toast(m, ms) { const d = document.createElement('div'); d.className = 'tst'; d.textContent = m; document.body.appendChild(d); setTimeout(() => d.remove(), ms || 2700); }
+function goldDlg(title, g, sub) {
+  celebrate(() => {
+    openDlg('<span class="coin big"></span><h2 style="color:var(--gold);margin-top:10px">' + title + '</h2><p style="font-size:22px;margin:4px 0"><b>+' + g + ' ' + T.gold + '</b></p><p class="sub">' + sub + '</p>' + okBtn('รับเลย!'), () => { $('dOk').onclick = closeDlg; });
+    FX.coins(); FX.fanfare(); FX.confetti(140, ['#ffd166', '#fff3c4', '#ff6fb5', '#a78bfa']);
+  });
+}
+function attendDone(lv) {
+  if (lv === 1) goldDlg('เช็กชื่อสำเร็จ!', G_ATT, '🔥 ' + streakNow() + ' วันติดต่อกัน · เรียนต่อถึง 40 นาที ได้อีก ' + G_ATT2 + ' ' + T.gold);
+  else goldDlg('เรียนครบ 40 นาที!', G_ATT2, 'ขยันมาก วันนี้เก่งที่สุดเลย');
+  save(); sync(true);
+}
+function checkBonus() {
+  if (CHECK) return;
+  const nw = bonuses().filter(b => !G.bs[b.id]); if (!nw.length) return;
+  nw.forEach(b => { G.bs[b.id] = 1; goldDlg(b.id[0] === 'w' ? 'โบนัสประจำสัปดาห์!' : 'เช็กชื่อครบทั้งเดือน!', b.g, b.id[0] === 'w' ? 'สัปดาห์ที่แล้วเช็กชื่อ 6 วันขึ้นไป' : 'ไม่ขาดเรียนเลยสักวัน สุดยอด!'); });
+  save(); sync(true);
+}
+
+/* ===== 공부 시간: 활동 중이고, 화면이 보이고, 마지막 조작 뒤 2분 안일 때만 센다 ===== */
+let inAct = false, tab = 'Learn', lastAct = Date.now(), lastTick = Date.now();
+function studying() { return !CHECK && inAct && tab === 'Learn' && !!G.nick && !dlgOn; }
+function accrue(dt) { const d = day(), b = d.s; d.s += dt; if (b < ATT && d.s >= ATT) attendDone(1); if (b < ATT2 && d.s >= ATT2) attendDone(2); }
+function tick() {
+  const t = Date.now(), dt = Math.min((t - lastTick) / 1000, 5); lastTick = t;
+  if (dt > 0 && document.visibilityState === 'visible' && t - lastAct <= 120000 && studying()) accrue(dt);
+  checkBonus(); hud();
+}
+function hud() {
+  const d = G.days[todayK()], s = d ? d.s : 0, st = streakNow();
+  $('hNick').textContent = G.nick; $('hStreak').textContent = st ? '🔥 ' + st : ''; $('hGold').textContent = goldNow();
+  $('hTd').style.width = Math.min(s / ATT2, 1) * 100 + '%';
+  $('hToday').innerHTML = (s >= ATT ? '✔ ' : '') + '<b>' + Math.floor(s / 60) + '</b> / ' + (s < ATT ? 20 : 40) + ' ' + T.min;
+}
+
+/* ===== 활동 공통 ===== */
+function actHead(done, total) { return '<div class="ah"><button class="ib" id="ax" aria-label="ออก">✕</button><div class="bar"><i style="width:' + (total ? done / total * 100 : 0) + '%"></i></div><span class="cnt">' + done + ' / ' + total + '</span></div>'; }
+function enterAct() { inAct = true; document.body.classList.add('act'); lastAct = Date.now(); window.scrollTo(0, 0); }
+function exitAct() { inAct = false; document.body.classList.remove('act'); stopSay(); releaseMic(); save(); sync(false); home(); }
+function bindCommon() {
+  const b = $('ax'); if (b) b.onclick = exitAct;
+  const t = $('trb'); if (t) t.onclick = () => { G.set.tr = !G.set.tr; save(); document.querySelectorAll('.hw').forEach(e => e.classList.toggle('all', G.set.tr)); };
+}
+function runCards(cards, done) {
+  let i = 0;
+  (function show() {
+    if (i >= cards.length) return done();
+    const c = cards[i];
+    stage.innerHTML = actHead(i, cards.length) + '<div class="card">' + c.html + '<div class="row"><button class="btn p g" id="nx">' + T.next + '</button></div></div>';
+    bindCommon(); if (c.bind) c.bind();
+    $('nx').onclick = () => { i++; show(); };
+  })();
+}
+/* 고르기 문제. 틀리면 맞힐 때까지 다시 고르고, 틀린 문제는 뒤에 한 번 더 나온다. 첫 시도에 맞힌 것만 점수다. */
+function runQuiz(o) {
+  const queue = o.items.slice(), re = {}; let total = queue.length, n = 0, score = 0, combo = 0, best = 0;
+  (function next() {
+    if (!queue.length) return o.done({ score, total, best });
+    const it = queue.shift(), q = o.build(it), key = o.key(it); let tries = 0, fin = false;
+    stage.innerHTML = actHead(n, total) + '<div class="card"><p class="qt">' + q.title + '</p>' + q.top + '<div class="opts' + (q.two ? ' two' : '') + '" id="o"></div><div class="fb" id="fb"></div></div>';
+    bindCommon(); if (q.bind) q.bind();
+    const btns = q.opts.map(op => {
+      const b = document.createElement('button'); b.className = 'opt' + (op.cls ? ' ' + op.cls : ''); b.innerHTML = op.html; $('o').appendChild(b);
+      b.onclick = () => {
+        if (fin || b.disabled) return;
+        if (!op.ok) {
+          tries++; combo = 0; b.classList.add('bad'); b.disabled = true; FX.wrong();
+          if (op.tap) op.tap();
+          if (o.sudden) { fin = true; btns[q.opts.findIndex(x => x.ok)].classList.add('ok'); return setTimeout(() => o.done({ score, total: n, best }), 1400); }
+          $('fb').innerHTML = '<span class="no">' + T.again + '</span>'; return;
+        }
+        fin = true; b.classList.add('ok'); n++;
+        const first = tries === 0, rep = !!re[key];
+        if (first) { score++; combo++; if (combo > best) best = combo; }
+        FX.right(first ? combo : 0);
+        if (o.answer) o.answer(it, first, rep);
+        if (!first && !o.sudden && (re[key] || 0) < 2) { re[key] = (re[key] || 0) + 1; queue.push(it); total++; }
+        if (q.onRight) q.onRight();
+        let gone = false; const go = () => { if (gone) return; gone = true; next(); };
+        $('fb').innerHTML = (first ? '<span class="good">' + T.right + '</span>' : '') + (q.after || '') + '<div class="row"><button class="btn p g" id="nq">' + T.next + '</button></div>';
+        $('nq').onclick = go;
+        if (first) setTimeout(go, q.hold || 1200);
+      };
+      return b;
+    });
+  })();
+}
+
+/* ===== 한글 과 ===== */
+function hgQ(it, all) {
+  const x = it.x, seenG = { [x.g]: 1 }, seenK = { [x.key]: 1 }, ds = [];
+  for (const y of shuf(all)) { if (seenG[y.g] || seenK[y.key]) continue; seenG[y.g] = 1; seenK[y.key] = 1; ds.push(y); if (ds.length === 3) break; }
+  const opts = shuf(ds.concat([x]));
+  if (it.type === 'A') return {
+    title: T.hgA, two: true, top: '<div class="row" style="margin-top:0"><button class="btn pk" id="rp">🔊 ' + T.listen + '</button><button class="btn" id="rs">🐢</button></div>',
+    bind() { $('rp').onclick = () => say(x.syl); $('rs').onclick = () => say(x.syl, true); say(x.syl); },
+    opts: opts.map(y => ({ html: esc(y.g), cls: 'hg', ok: y === x, tap: () => say(y.syl) })), after: '<b>' + esc(x.g) + '</b> = ' + esc(x.label)
+  };
+  return {
+    title: T.hgB, two: true, top: '<div class="glyph">' + esc(x.g) + '</div>',
+    opts: opts.map(y => ({ html: esc(y.label), ok: y === x })), onRight: () => say(x.syl), after: '<b>' + esc(x.g) + '</b> = ' + esc(x.label)
+  };
+}
+function hangulLesson(i, done) {
+  const L = HG[i], pool = hgPool(i), old = [];
+  for (let j = 0; j < i; j++) hgPool(j).forEach(x => old.push(x));
+  const cards = [{ html: '<p class="qt">ฮันกึล บทที่ ' + (i + 1) + ' / ' + HG.length + '</p><div class="emo">🔤</div><h2>' + L.th + '</h2><p class="ko">' + L.ko + '</p><div class="tip">' + L.tip + '</div>' }];
+  (L.items ? pool : pool.slice(0, 5)).forEach(x => cards.push({
+    html: '<div class="glyph">' + esc(x.g) + '</div><div class="th">' + esc(x.label) + '</div><div class="row"><button class="btn pk" id="rp">🔊 ' + esc(x.syl) + '</button><button class="btn" id="rs">🐢</button></div>',
+    bind() { $('rp').onclick = () => say(x.syl); $('rs').onclick = () => say(x.syl, true); say(x.syl); }
+  }));
+  runCards(cards, () => {
+    const items = [];
+    pool.forEach(x => { if (L.items) { items.push({ x, type: 'A' }); items.push({ x, type: 'B' }); } else items.push({ x, type: Math.random() < 0.5 ? 'A' : 'B' }); });
+    shuf(old).slice(0, 6).forEach(x => items.push({ x, type: Math.random() < 0.5 ? 'A' : 'B' }));
+    runQuiz({ items: shuf(items), key: it => it.x.g + it.type, build: it => hgQ(it, pool.concat(shuf(old))), done });
+  });
+}
+function hangulReview(done) {
+  const all = []; for (let j = 0; j < G.hg; j++) hgPool(j).forEach(x => all.push(x));
+  runQuiz({ items: shuf(all).slice(0, 15).map(x => ({ x, type: Math.random() < 0.5 ? 'A' : 'B' })), key: it => it.x.g + it.type, build: it => hgQ(it, all), done });
+}
+
+/* ===== 단어 문제 ===== */
+function distract(w, pool) {
+  const out = [], seenK = { [w.k]: 1 }, seenT = { [w.t]: 1 };
+  const cand = shuf(pool).sort((a, b) => (b.pos === w.pos) - (a.pos === w.pos));
+  for (const x of cand) { if (seenK[x.k] || seenT[x.t]) continue; seenK[x.k] = 1; seenT[x.t] = 1; out.push(x); if (out.length === 3) break; }
+  return out;
+}
+function learnedWords() { return Object.keys(G.w).map(id => WORDS[id]).filter(Boolean); }
+function ansHtml(w) { return '<div>' + (w.e || '') + ' <b>' + esc(w.k) + '</b> = ' + esc(w.t) + '</div>'; }
+function listenBtns() { return '<div class="row" style="margin-top:0"><button class="btn pk" id="rp">🔊 ' + T.listen + '</button><button class="btn" id="rs">🐢</button><button class="btn" id="trb">ก</button></div>'; }
+function bindListen(w) { $('rp').onclick = () => say(w.k); $('rs').onclick = () => say(w.k, true); say(w.k); }
+/* mode 'listen': 소리를 듣고 태국어 뜻을 고른다. 'read': 태국어 뜻을 보고 한글 단어를 고른다. known은 한글 보기로 낼 수 있는 단어들. */
+function wordQ(w, mode, known) {
+  if (mode === 'read') {
+    const ds = distract(w, known);
+    if (ds.length === 3) return {
+      title: T.qRead, two: true, top: '<div class="emo">' + (w.e || '') + '</div><div class="th">' + esc(w.t) + '</div>',
+      opts: shuf(ds.concat([w])).map(x => ({ html: esc(x.k), cls: 'hg', ok: x === w, tap: () => say(x.k) })), onRight: () => say(w.k), after: ansHtml(w)
+    };
+  }
+  const ds = distract(w, BUNDLES[w.b].words.concat(learnedWords()));
+  return {
+    title: T.qListen, top: listenBtns() + wordHtml(w), bind: () => bindListen(w),
+    opts: shuf(ds.concat([w])).map(x => ({ html: esc(x.t), ok: x === w })), after: ansHtml(w)
+  };
+}
+function grade(id, first) {
+  const r = G.w[id] || [0, 0, 0];
+  if (first) r[0] = Math.min(r[0] + 1, 7); else { r[0] = 1; r[2]++; }
+  r[1] = todayN() + IV[r[0]]; G.w[id] = r;
+}
+function dueIds() { const t = todayN(); return Object.keys(G.w).filter(id => WORDS[id] && G.w[id][1] <= t).sort((a, b) => G.w[a][1] - G.w[b][1]); }
+function newIds(n) { return ORDER.filter(id => !G.w[id]).slice(0, n); }
+
+/* ===== 하루 코스의 네 단계. 각 단계는 끝나면 done(건너뜀 여부)을 부른다. ===== */
+function stepHangul(done) { hangulLesson(G.hg, () => { G.hg++; save(); done(false); }); }
+function stepReview(done) {
+  const ws = dueIds().slice(0, 50).map(id => WORDS[id]); if (!ws.length) return done(true);
+  const known = learnedWords();
+  runQuiz({
+    items: shuf(ws), key: w => w.id,
+    build: w => wordQ(w, canRead() && G.w[w.id][0] >= 2 && Math.random() < 0.35 ? 'read' : 'listen', known),
+    answer(w, first, rep) { const d = day(); d.rv++; if (first) d.ok++; if (!rep) grade(w.id, first); save(); },
+    done: () => done(false)
+  });
+}
+function wordCard(w) {
+  return {
+    html: '<p class="qt">' + T.newWord + ' · ' + esc(BUNDLES[w.b].th) + '</p><div class="emo">' + (w.e || '') + '</div>' + wordHtml(w) + listenBtns() + '<div class="th">' + esc(w.t) + '</div>' + (w.d ? '<p class="thd">' + esc(w.d) + '</p>' : '') + '<button class="link" id="rpt">' + T.report + '</button>',
+    bind() { bindListen(w); $('rpt').onclick = () => { G.rq.push({ id: w.id, k: w.k, t: w.t }); save(); sync(true); toast(T.reported); $('rpt').hidden = true; }; }
+  };
+}
+function stepNew(done, count) {
+  const ws = newIds(count || G.set.nw).map(id => WORDS[id]); if (!ws.length) return done(true);
+  const chunks = []; for (let i = 0; i < ws.length; i += 5) chunks.push(ws.slice(i, i + 5));
+  let ci = 0;
+  (function chunk() {
+    if (ci >= chunks.length) return final();
+    const c = chunks[ci++];
+    runCards(c.map(wordCard), () => runQuiz({ items: shuf(c), key: w => w.id, build: w => wordQ(w, 'listen'), done: chunk }));
+  })();
+  function final() {
+    runQuiz({
+      items: shuf(ws), key: w => w.id, build: w => wordQ(w, canRead() && Math.random() < 0.4 ? 'read' : 'listen', ws),
+      done() {
+        const d = day();
+        ws.forEach(w => { if (!G.w[w.id]) { G.w[w.id] = [1, todayN() + 1, 0]; d.nw++; } });
+        G.ln = { k: todayK(), ids: ws.map(w => w.id) }; save(); done(false);
+      }
+    });
+  }
+}
+
+/* ===== 말하기: 듣기 → 따라 말하며 녹음 → 내 소리와 본보기 소리 번갈아 듣기 ===== */
+let rec = null, stream = null, micOK = true;
+function releaseMic() { try { if (rec && rec.state === 'recording') rec.stop(); } catch (e) { } if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } }
+async function micStart(maxMs, onStop) {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const chunks = []; rec = new MediaRecorder(stream);
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  // 녹음이 끝나면 마이크를 바로 놓는다. 아이폰은 마이크를 잡고 있는 동안 스피커 소리가 작아진다.
+  rec.onstop = () => { const blob = new Blob(chunks, { type: rec.mimeType || 'audio/mp4' }); releaseMic(); onStop(URL.createObjectURL(blob)); };
+  rec.start();
+  setTimeout(() => { try { if (rec && rec.state === 'recording') rec.stop(); } catch (e) { } }, maxMs);
+}
+function speakItems() {
+  const ids = G.ln.k === todayK() && G.ln.ids.length ? G.ln.ids : shuf(Object.keys(G.w)), items = [];
+  shuf(ids).slice(0, 5).forEach(id => { if (WORDS[id]) items.push(WORDS[id]); });
+  for (let i = 0; i < 3; i++) items.push(Object.assign({ sent: true }, SENT[(G.sn + i) % SENT.length]));
+  if (G.sn > 0) shuf(SENT.slice(0, Math.min(G.sn, SENT.length))).slice(0, 2).forEach(s => items.push(Object.assign({ sent: true }, s)));
+  return items;
+}
+function stepSpeak(done) {
+  const items = speakItems(); let i = 0;
+  (function show() {
+    if (i >= items.length) { releaseMic(); G.sn = (G.sn + 3) % SENT.length; save(); return done(false); }
+    const it = items[i]; let mine = null, on = false;
+    stage.innerHTML = actHead(i, items.length) + '<div class="card"><p class="qt">' + T.speakQ + '</p>' + (it.e ? '<div class="emo">' + it.e + '</div>' : '') + wordHtml(it, it.sent)
+      + '<div class="th" style="font-size:20px">' + esc(it.t) + '</div><div class="row"><button class="btn pk" id="rp">🔊 ' + T.model + '</button><button class="btn" id="rs">🐢</button><button class="btn" id="trb">ก</button></div>'
+      + '<button class="mic" id="mic" aria-label="ไมค์">🎙</button><p class="sub" id="mst">' + (micOK ? T.micHint : T.noMic) + '</p><div class="row" id="aft"></div><button class="link" id="sk">' + T.skip + '</button></div>';
+    bindCommon();
+    const model = slow => say(it.k, slow);
+    $('rp').onclick = () => model(false); $('rs').onclick = () => model(true); model(false);
+    const nextItem = () => { stopSay(); i++; show(); };
+    $('sk').onclick = nextItem;
+    function after() {
+      day().sp++; save();
+      $('aft').innerHTML = (mine ? '<button class="btn" id="pm">▶ ' + T.mine + '</button>' : '') + '<button class="btn p g" id="ok">✓ ' + T.next + '</button>';
+      if (mine) $('pm').onclick = () => { stopSay(); new Audio(mine).play().catch(() => { }); };
+      $('ok').onclick = nextItem; $('sk').hidden = true;
+    }
+    $('mic').hidden = !micOK;
+    if (!micOK) { $('aft').innerHTML = '<button class="btn p g" id="ok">✓ ' + T.next + '</button>'; $('ok').onclick = () => { day().sp++; save(); nextItem(); }; return; }
+    $('mic').onclick = () => {
+      if (on) { try { rec.stop(); } catch (e) { } return; }
+      stopSay(); on = true; $('mic').classList.add('on'); $('mst').textContent = T.recOn;
+      micStart(it.sent ? 9000 : 5000, url => {
+        on = false; mine = url; if (!$('mic')) return;
+        $('mic').classList.remove('on'); $('mst').textContent = T.recDone;
+        new Audio(url).play().catch(() => { }); after();
+      }).catch(() => { on = false; micOK = false; show(); });
+    };
+  })();
+}
+
+/* ===== 하루 코스 ===== */
+function steps() { return (G.hg < HG.length || day().c.h ? ['h'] : []).concat(['r', 'n', 's']); }
+function nextStep() { const c = day().c; return steps().find(s => !c[s]); }
+function startCourse() {
+  const s = nextStep(); if (!s) return home();
+  enterAct();
+  ({ h: stepHangul, r: stepReview, n: stepNew, s: stepSpeak })[s](skipped => {
+    day().c[s] = 1; save();
+    if (skipped) return startCourse();
+    stepDone(s);
+  });
+}
+function stepDone(s) {
+  FX.done(); sync(false);
+  const nx = nextStep();
+  if (!nx) {
+    stage.innerHTML = '<div class="card"><div class="emo">🏆</div><h2>' + T.allDone + '</h2><p class="sub">오늘 수업 끝!</p><div class="row"><button class="btn p g" id="go">' + T.toHome + '</button></div></div>';
+    FX.fanfare(); FX.confetti(160); $('go').onclick = exitAct; return;
+  }
+  stage.innerHTML = '<div class="card"><div class="emo">🎉</div><h2>' + T.stepDone + '</h2><p class="sub">' + STEP[s][1] + ' ✔</p><p>' + T.nextIs + ' ' + STEP[nx][0] + ' <b>' + STEP[nx][1] + '</b></p><div class="row"><button class="btn p g" id="go">' + T.cont + '</button></div><button class="link" id="hm">' + T.toHome + '</button></div>';
+  $('go').onclick = startCourse; $('hm').onclick = exitAct;
+}
+
+/* ===== 자유 놀이 ===== */
+function freePlay(fn) { enterAct(); fn(() => { save(); sync(false); exitAct(); }); }
+function playMatch(done) {
+  const pick = [], seenK = {}, seenT = {};
+  for (const w of shuf(learnedWords())) { if (seenK[w.k] || seenT[w.t]) continue; seenK[w.k] = 1; seenT[w.t] = 1; pick.push(w); if (pick.length === 6) break; }
+  const L = shuf(pick), R = shuf(pick), t0 = Date.now(); let selL = null, selR = null, got = 0;
+  let h = actHead(0, 6) + '<div class="card"><p class="qt">' + T.matchQ + '</p><div class="match">';
+  for (let i = 0; i < 6; i++) h += '<button class="opt hg" data-s="L" data-i="' + i + '">' + esc(L[i].k) + '</button><button class="opt" data-s="R" data-i="' + i + '">' + esc(R[i].t) + '</button>';
+  stage.innerHTML = h + '</div></div>'; bindCommon();
+  stage.querySelectorAll('.match .opt').forEach(b => {
+    b.onclick = () => {
+      const left = b.dataset.s === 'L', w = (left ? L : R)[+b.dataset.i];
+      if (left) { say(w.k); if (selL) selL.b.classList.remove('sel'); selL = { w, b }; } else { if (selR) selR.b.classList.remove('sel'); selR = { w, b }; }
+      b.classList.add('sel');
+      if (!selL || !selR) return;
+      const a = selL, c = selR; selL = selR = null;
+      if (a.w === c.w) {
+        got++; FX.right(got); [a.b, c.b].forEach(x => { x.classList.remove('sel'); x.classList.add('ok'); setTimeout(() => x.classList.add('gone'), 350); });
+        stage.querySelector('.ah .bar i').style.width = got / 6 * 100 + '%'; stage.querySelector('.ah .cnt').textContent = got + ' / 6';
+        if (got === 6) setTimeout(() => {
+          const sec = (Date.now() - t0) / 1000, bestOld = G.best.match, isBest = !bestOld || sec < bestOld; if (isBest) G.best.match = sec;
+          result('🧩', sec.toFixed(1) + ' วินาที', (isBest ? 'สถิติใหม่! ' : 'สถิติดีที่สุด ' + bestOld.toFixed(1) + ' วินาที'), () => playMatch(done), done);
+        }, 500);
+      } else { FX.wrong(); [a.b, c.b].forEach(x => x.classList.remove('sel')); }
+    };
+  });
+}
+function playCombo(done) {
+  const known = learnedWords();
+  runQuiz({
+    items: shuf(known).slice(0, 100), key: w => w.id, sudden: true, build: w => wordQ(w, canRead() && Math.random() < 0.3 ? 'read' : 'listen', known),
+    done(st) { const old = G.best.combo || 0, isBest = st.score > old; if (isBest) G.best.combo = st.score; result('🔥', st.score + ' COMBO', isBest ? 'สถิติใหม่!' : 'สถิติดีที่สุด ' + old, () => playCombo(done), done); }
+  });
+}
+function result(emo, big, sub, again, done) {
+  save();
+  stage.innerHTML = '<div class="card"><div class="emo">' + emo + '</div><h2>' + big + '</h2><p class="sub">' + sub + '</p><div class="row"><button class="btn g" id="hm">' + T.toHome + '</button><button class="btn p g" id="ag">อีกรอบ</button></div></div>';
+  FX.done(); $('ag').onclick = again; $('hm').onclick = done;
+}
+
+/* ===== 첫 화면 ===== */
+function home() {
+  if (!ORDER.length) { stage.innerHTML = '<div class="card"><p>กำลังโหลด…</p></div>'; return; }
+  const d = day(), st = steps(), nx = nextStep(), ln = learnedN(), left = dayNum(GOAL_DATE) - todayN(), due = dueIds().length, nw = newIds(G.set.nw).length;
+  const info = { h: G.hg < HG.length ? 'บทที่ ' + (G.hg + 1) + ' · ' + HG[G.hg].th : 'จบแล้ว', r: due + ' ' + T.words, n: nw + ' ' + T.words, s: 'คำ + ประโยค' };
+  let h = '<div class="panel dday"><div class="num">' + (left > 0 ? 'D-' + left : 'D-DAY') + '<small>ถึงวันไปเกาหลี 🇰🇷</small></div><div style="flex:1"><div class="sub" style="margin:0">คำที่เรียนแล้ว <b style="color:var(--ink)">' + ln + '</b> / ' + GOAL_WORDS.toLocaleString() + '</div><div class="pbar"><i style="width:' + Math.min(ln / GOAL_WORDS, 1) * 100 + '%"></i></div></div></div>';
+  h += '<div class="panel"><b>บทเรียนวันนี้</b> <span class="ko">오늘의 수업</span><div class="steps">';
+  st.forEach(s => { h += '<div class="step' + (d.c[s] ? ' done' : s === nx ? ' now' : '') + '"><span class="e">' + STEP[s][0] + '</span><span class="t">' + STEP[s][1] + ' <span class="ko">' + STEP[s][2] + '</span><small>' + info[s] + '</small></span><span class="c">' + (d.c[s] ? '✔' : '○') + '</span></div>'; });
+  h += '</div>' + (nx ? '<button class="btn p big" id="go">' + (Object.keys(d.c).length ? T.cont : 'เริ่มเรียนวันนี้') + '<small>오늘 시작</small></button>' : '<p class="sub" style="text-align:center">' + T.allDone + ' 🎉</p>') + '</div>';
+  h += '<div class="grid2">'
+    + '<button class="tile" id="fMatch"' + (ln < 6 ? ' disabled' : '') + '><span class="e">🧩</span>จับคู่<small>짝 맞추기</small></button>'
+    + '<button class="tile" id="fCombo"' + (ln < 8 ? ' disabled' : '') + '><span class="e">🔥</span>คอมโบ<small>연속 정답</small></button>'
+    + '<button class="tile" id="fMore"' + (nx || !newIds(1).length ? ' disabled' : '') + '><span class="e">✨</span>คำใหม่เพิ่ม +5<small>새 단어 더</small></button>'
+    + (G.hg < HG.length ? '<button class="tile" id="fHg"' + (!d.c.h ? ' disabled' : '') + '><span class="e">🔤</span>ฮันกึลบทถัดไป<small>한글 다음 과</small></button>'
+      : '<button class="tile" id="fHr"><span class="e">🔤</span>ทบทวนฮันกึล<small>한글 복습</small></button>')
+    + '</div>';
+  stage.innerHTML = h;
+  if (nx) $('go').onclick = startCourse;
+  $('fMatch').onclick = () => freePlay(playMatch); $('fCombo').onclick = () => freePlay(playCombo);
+  $('fMore').onclick = () => freePlay(done => stepNew(done, 5));
+  if ($('fHg')) $('fHg').onclick = () => freePlay(done => hangulLesson(G.hg, () => { G.hg++; save(); done(); }));
+  if ($('fHr')) $('fHr').onclick = () => freePlay(hangulReview);
+}
+
+/* ===== 달력 ===== */
+const now0 = new Date(); let calY = now0.getFullYear(), calM = now0.getMonth();
+function renderCal() {
+  const y = calY, m = calM, first = new Date(y, m, 1).getDay(), nd = new Date(y, m + 1, 0).getDate(), td = todayK(), ym = y + '-' + p2(m + 1);
+  let tot = 0, ad = 0, g = 0, i, k, s;
+  for (i = 1; i <= nd; i++) { k = ym + '-' + p2(i); if (G.days[k]) { tot += G.days[k].s; if (att(k)) ad++; g += dayGold(k); } }
+  bonuses().forEach(b => { if (b.d.slice(0, 7) === ym) g += b.g; });
+  let h = '<div class="calhd"><button class="ib" id="cPv" aria-label="เดือนก่อน">‹</button><b>' + (m + 1) + ' / ' + y + '</b><button class="ib" id="cNx" aria-label="เดือนถัดไป">›</button></div>'
+    + '<div class="calsum"><div>เวลาเรียน<b>' + fmtT(tot) + '</b></div><div>เช็กชื่อ<b>' + ad + ' วัน</b></div><div>โกลด์ที่ได้<b>' + g + '</b></div></div><div class="cal">'
+    + ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(w => '<div class="wd">' + w + '</div>').join('');
+  for (i = 0; i < first; i++) h += '<div></div>';
+  for (i = 1; i <= nd; i++) {
+    k = ym + '-' + p2(i); s = G.days[k] ? G.days[k].s : 0; const a = s >= ATT;
+    h += '<div class="d' + (a ? ' att' : '') + (k === td ? ' td' : '') + '"><div class="n">' + i + '</div>' + (s >= 60 ? '<div class="t">' + Math.floor(s / 60) + ' น.</div>' : '') + (a ? '<span class="coin"></span>' : '') + (s > 0 && !a ? '<i class="pb" style="width:' + (s / ATT * 100) + '%"></i>' : '') + '</div>';
+  }
+  h += '</div><p class="hint">เรียนครบ 20 นาทีต่อวัน = เช็กชื่อ ได้ ' + G_ATT + ' ' + T.gold + ' เรียนครบ 40 นาที ได้เพิ่มอีก ' + G_ATT2 + ' ' + T.gold + ' เช็กชื่อ 6 วันขึ้นไปในหนึ่งสัปดาห์ (อาทิตย์–เสาร์) ได้โบนัส ' + G_WEEK + ' ' + T.gold + ' และถ้าไม่ขาดเลยทั้งเดือน ได้อีก ' + G_MONTH + ' ' + T.gold + ' เวลาจะนับเฉพาะตอนกำลังทำบทเรียน ถ้าไม่แตะหน้าจอ 2 นาที เวลาจะหยุดนับ</p>';
+  $('tCal').innerHTML = h;
+  $('cPv').onclick = () => { if (--calM < 0) { calM = 11; calY--; } renderCal(); };
+  $('cNx').onclick = () => { if (++calM > 11) { calM = 0; calY++; } renderCal(); };
+}
+
+/* ===== 나 ===== */
+function stat(l, v) { return '<div class="stat"><div class="l">' + l + '</div><div class="v">' + v + '</div></div>'; }
+function renderMe() {
+  const seg = (id, vals, cur, lab) => '<div class="seg" id="' + id + '">' + vals.map((v, i) => '<button data-v="' + v + '" class="' + (v === cur ? 'on' : '') + '">' + (lab ? lab[i] : v) + '</button>').join('') + '</div>';
+  $('tMe').innerHTML = '<div class="panel" style="text-align:center"><h2>' + esc(G.nick) + '</h2><button class="btn" id="meNick" style="min-height:0;padding:6px 14px;font-size:14px">เปลี่ยนชื่อเล่น</button></div>'
+    + '<div class="stats">' + stat('เวลาเรียนทั้งหมด', fmtT(totSec())) + stat('เช็กชื่อต่อเนื่อง', '🔥 ' + streakNow() + ' วัน') + stat('วันที่เช็กชื่อ', attDays() + ' วัน') + stat('คำที่เรียนแล้ว', learnedN() + ' ' + T.words) + stat('คำที่จำแม่น 🌳', strongN() + ' ' + T.words) + stat('ฝึกพูดไปแล้ว', spokenN() + ' ครั้ง') + '</div>'
+    + '<div class="panel"><div class="hrow"><span class="coin" style="width:44px;height:44px"></span><div style="flex:1"><div class="sub" style="margin:0">โกลด์ของฉัน</div><div style="font-size:28px;font-weight:800;color:var(--gold)">' + goldNow() + '</div></div></div><p class="sub">🛍️ ร้านค้าแต่งตัวอวาตาร์กำลังจะเปิดเร็วๆ นี้ เก็บโกลด์ไว้ก่อนนะ <span class="ko">상점 곧 열림</span></p></div>'
+    + '<div class="panel"><b>ตั้งค่า</b><div class="setrow" style="margin-top:8px"><span>คำใหม่ต่อวัน</span>' + seg('sNw', [10, 15, 20], G.set.nw) + '</div><div class="setrow"><span>แสดงคำอ่านไทยทุกคำ</span>' + seg('sTr', [true, false], G.set.tr, ['เปิด', 'ปิด']) + '</div><div class="setrow"><span>เสียงเอฟเฟกต์</span>' + seg('sSnd', [true, false], G.set.snd, ['เปิด', 'ปิด']) + '</div></div>'
+    + (SHEET_URL || !canSave ? '<div class="panel" style="text-align:center"><div class="sub">รหัสกู้คืน <span class="ko">복구 코드</span></div><div class="code">' + G.dev + '</div><p class="hint">' + (canSave ? 'จดรหัสนี้ไว้ ถ้าข้อมูลในเครื่องหาย ใช้รหัสนี้กู้คืนได้' : '⚠ เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้ ถ้าเป็นโหมดส่วนตัวให้เปิดแบบปกติ') + (G.lastSync ? '<br>ส่งข้อมูลล่าสุด ' + new Date(G.lastSync).toLocaleString('th-TH') : '') + '</p></div>' : '')
+    + '<p class="hint" style="text-align:center">คำศัพท์และคำแปลจาก 국립국어원 한국어기초사전 (krdict.korean.go.kr) · CC BY-SA 2.0 KR</p>';
+  $('meNick').onclick = () => nickDlg(false);
+  const bindSeg = (id, fn) => $(id).querySelectorAll('button').forEach(b => b.onclick = () => { fn(b.dataset.v); save(); renderMe(); });
+  bindSeg('sNw', v => G.set.nw = +v); bindSeg('sTr', v => G.set.tr = v === 'true'); bindSeg('sSnd', v => { G.set.snd = v === 'true'; $('sndBtn').textContent = G.set.snd ? '🔊' : '🔇'; });
+}
+
+/* ===== 처음 열 때 ===== */
+function nickDlg(first) {
+  openDlg('<h2>' + (first ? 'ยินดีต้อนรับ! 🌙' : 'เปลี่ยนชื่อเล่น') + '</h2><p class="sub">' + (first ? 'ตั้งชื่อเล่นที่จะใช้ในเกม' : 'ใส่ชื่อเล่นใหม่') + '</p><input type="text" id="nkIn" maxlength="12" autocomplete="off" placeholder="ชื่อเล่น"><p class="fb" id="nkFb"></p><div class="row">' + (first ? '' : '<button class="btn g" id="nkNo">ยกเลิก</button>') + '<button class="btn p g" id="nkOk">' + (first ? 'เริ่มเลย' : 'บันทึก') + '</button></div>' + (first && SHEET_URL ? '<button class="link" id="nkRs">กู้คืนข้อมูลเดิม</button>' : ''), () => {
+    const inp = $('nkIn'); inp.value = G.nick;
+    const ok = () => {
+      const v = inp.value.trim(); if (!v) { $('nkFb').innerHTML = '<span class="no">ใส่ชื่อเล่นก่อนนะ</span>'; FX.wrong(); return; }
+      G.nick = v; save(); closeDlg(); hud(); if (tab === 'Me') renderMe();
+      if (first) { FX.fanfare(); FX.confetti(100); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { } sync(true); }
+    };
+    $('nkOk').onclick = ok; inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
+    if ($('nkNo')) $('nkNo').onclick = closeDlg; if ($('nkRs')) $('nkRs').onclick = restoreDlg;
+  });
+}
+function restoreDlg() {
+  openDlg('<h2>กู้คืนข้อมูลเดิม</h2><p class="sub">ใส่รหัสกู้คืน 6 ตัว</p><input type="text" id="rsIn" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="ABC123"><p class="fb" id="rsFb"></p><div class="row"><button class="btn g" id="rsNo">ย้อนกลับ</button><button class="btn p g" id="rsOk">กู้คืน</button></div>', () => {
+    $('rsNo').onclick = () => nickDlg(true);
+    $('rsOk').onclick = () => {
+      const code = $('rsIn').value.trim().toUpperCase(); $('rsFb').textContent = 'กำลังค้นหา…';
+      fetch(SHEET_URL + '?dev=' + encodeURIComponent(code)).then(r => r.json()).then(o => {
+        if (!o.ok || !o.data) throw 0;
+        G = norm(JSON.parse(o.data)); save(); closeDlg(); hud(); home(); toast('กู้คืนข้อมูลแล้ว');
+      }).catch(() => { $('rsFb').innerHTML = '<span class="no">ไม่พบข้อมูลของรหัสนี้</span>'; FX.wrong(); });
+    };
+  });
+}
+/* 아이폰 사파리는 7일 동안 안 연 사이트의 기록을 지운다. 홈 화면에 추가한 앱은 예외라서 먼저 권한다. */
+function welcome() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), alone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (!ios || alone) return nickDlg(true);
+  openDlg('<div class="emo">📲</div><h2>เพิ่มแอปไว้ที่หน้าจอโฮมก่อนนะ</h2><p style="text-align:left">1. กดปุ่มแชร์ <b>(สี่เหลี่ยมมีลูกศรชี้ขึ้น)</b> ของ Safari<br>2. เลือก <b>“เพิ่มไปยังหน้าจอโฮม”</b><br>3. ปิดหน้านี้ แล้วเปิดแอปจากไอคอนบนหน้าจอโฮม</p><p class="sub" style="text-align:left">ถ้าเปิดจากไอคอน ข้อมูลการเรียนและโกลด์จะไม่หาย</p><div class="row"><button class="btn g" id="wGo">ใช้ในหน้านี้ต่อ</button></div>', () => { $('wGo').onclick = () => nickDlg(true); });
+}
+
+/* ===== 탭 ===== */
+function setTab(t) {
+  tab = t; ['Learn', 'Cal', 'Me'].forEach(x => $('t' + x).hidden = x !== t);
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
+  if (t === 'Cal') renderCal(); if (t === 'Me') renderMe(); if (t === 'Learn' && !inAct) home();
+  window.scrollTo(0, 0);
+}
+
+/* ===== 구글 시트로 보내기(Apps Script 웹 앱) ===== */
+function post(body, ok) { try { fetch(SHEET_URL, { method: 'POST', mode: 'no-cors', body, keepalive: body.length < 60000 }).then(ok, () => { }); } catch (e) { } }
+function sync(force) {
+  if (!SHEET_URL || !G.nick || CHECK) return;
+  const t = Date.now(); if (!force && t - (G.lastSync || 0) < 60000) return;
+  if (G.rq.length) { const r = G.rq.slice(); post(JSON.stringify({ type: 'report', dev: G.dev, nick: G.nick, rows: r }), () => { G.rq = G.rq.filter(x => r.indexOf(x) < 0); save(); }); }
+  const rows = [], sig = {};
+  for (const k in G.days) { const d = G.days[k]; sig[k] = [Math.floor(d.s / 60), d.nw, d.rv, d.sp].join('|'); if (G.syn[k] !== sig[k] && (d.s >= 60 || d.rv || d.nw)) rows.push({ date: k, min: Math.floor(d.s / 60), att: att(k), gold: dayGold(k), nw: d.nw, rv: d.rv, ok: d.ok, sp: d.sp }); }
+  rows.sort((a, b) => a.date < b.date ? -1 : 1);
+  if (rows.length) post(JSON.stringify({ type: 'day', dev: G.dev, nick: G.nick, phoneTime: t, rows: rows.slice(-14), tot: { gold: goldNow(), learned: learnedN(), strong: strongN(), hg: G.hg, streak: streakNow() } }), () => { rows.forEach(x => G.syn[x.date] = sig[x.date]); G.lastSync = t; save(); });
+  if (force || t - (G.lastBk || 0) > 300000) post(JSON.stringify({ type: 'backup', dev: G.dev, nick: G.nick, phoneTime: t, data: JSON.stringify(G) }), () => { G.lastBk = t; });
+}
+
+/* ===== 시작 ===== */
+load(); hud(); home();
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
+$('sndBtn').textContent = G.set.snd ? '🔊' : '🔇';
+$('sndBtn').onclick = () => { G.set.snd = !G.set.snd; save(); $('sndBtn').textContent = G.set.snd ? '🔊' : '🔇'; };
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b && !b.classList.contains('opt')) FX.tap(); }, true);
+['pointerdown', 'keydown', 'input', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { lastAct = Date.now(); }, { capture: true, passive: true }));
+document.addEventListener('visibilitychange', () => { lastTick = Date.now(); if (document.visibilityState === 'hidden') { save(); sync(true); } });
+window.addEventListener('pagehide', () => { save(); sync(true); });
+if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+setInterval(tick, 1000); setInterval(() => { save(); sync(false); }, 15000);
+loadWords().then(() => { if (!inAct) home(); }).catch(() => { stage.innerHTML = '<div class="card"><p>โหลดคำศัพท์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วเปิดใหม่อีกครั้ง</p></div>'; });
+if (CHECK) toast('โหมดตรวจสอบ: ไม่บันทึกข้อมูล'); else if (!G.nick) welcome(); else sync(true);

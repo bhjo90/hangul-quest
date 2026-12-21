@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>아바타 견본</title>
+<style>
+body{margin:0;background:#1b1226;color:#f6f0ff;font-family:-apple-system,"Apple SD Gothic Neo",sans-serif;padding:16px;max-width:420px;margin:0 auto}
+h1{font-size:18px;margin:0 0 12px;text-align:center}
+#stage{background:#2b1d3f;border:1px solid #45305f;border-radius:26px;padding:12px;margin-bottom:14px}
+.av{display:block;width:100%;max-width:300px;margin:0 auto;height:auto}
+.av-body{animation:bob 2.4s ease-in-out infinite}
+.av-eyes{transform-box:fill-box;transform-origin:center;animation:blink 4.2s infinite}
+@keyframes bob{50%{transform:translateY(-3px)}}
+@keyframes blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
+@media (prefers-reduced-motion:reduce){.av-body,.av-eyes{animation:none}}
+.slot{margin-bottom:10px}
+.slot b{display:block;font-size:12px;color:#b3a2cf;margin-bottom:4px}
+.slot div{display:flex;gap:6px;flex-wrap:wrap}
+button{font:inherit;color:inherit;background:#231733;border:1px solid #45305f;border-radius:12px;padding:8px 12px;font-size:14px}
+button.on{background:#7c4dff;border-color:transparent;font-weight:700}
+</style>
+</head>
+<body>
+<h1>아바타 견본</h1>
+<div id="stage"></div>
+<div id="ctl"></div>
+<script src="avatar.js"></script>
+<script>
+const NAMES = { bg: '배경', hair: '머리', top: '윗옷', bottom: '아래옷', shoes: '신발', hat: '모자', pet: '펫' };
+const OPTIONAL = { hat: 1, pet: 1 };
+const S = { bg: 'cherry', hair: 'long', top: 'uniform', bottom: 'skirt', shoes: 'sneakers', hat: null, pet: 'cat' };
+// 주소 뒤에 ?top=hoodie&hat=beanie처럼 적어 처음 모습을 정할 수 있다.
+new URLSearchParams(location.search).forEach((v, k) => { if (k in S) S[k] = v === 'none' ? null : v; });
+function draw() {
+  document.getElementById('stage').innerHTML = AV.render(S);
+  let h = '';
+  for (const slot in NAMES) {
+    h += '<div class="slot"><b>' + NAMES[slot] + '</b><div>';
+    if (OPTIONAL[slot]) h += '<button data-s="' + slot + '" data-i=""' + (S[slot] ? '' : ' class="on"') + '>없음</button>';
+    for (const id in AV.CAT[slot]) h += '<button data-s="' + slot + '" data-i="' + id + '"' + (S[slot] === id ? ' class="on"' : '') + '>' + AV.CAT[slot][id].name + '</button>';
+    h += '</div></div>';
+  }
+  document.getElementById('ctl').innerHTML = h;
+  document.querySelectorAll('#ctl button').forEach(b => b.onclick = () => { S[b.dataset.s] = b.dataset.i || null; draw(); });
+}
+draw();
+</script>
+</body>
+</html>
