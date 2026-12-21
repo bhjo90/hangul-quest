@@ -20,7 +20,7 @@ const T = {
   qListen: 'ฟังแล้วเลือกความหมาย', qRead: 'คำนี้ภาษาเกาหลีคือคำไหน', newWord: 'คำใหม่',
   hgA: 'ฟังแล้วเลือกตัวอักษร', hgB: 'ตัวนี้อ่านว่าอะไร', report: 'คำแปลแปลกไหม? แจ้งได้ที่นี่', reported: 'ส่งแล้ว ขอบคุณนะ',
   speakQ: 'ฟัง แล้วพูดตาม', model: 'ต้นแบบ', mine: 'เสียงฉัน', micHint: 'กดไมค์แล้วพูด', recOn: 'กำลังอัด… กดอีกครั้งเพื่อหยุด',
-  recDone: 'เทียบเสียงตัวเองกับต้นแบบดูนะ', noMic: 'ใช้ไมค์ไม่ได้ พูดออกเสียงดังๆ แล้วกดต่อไปได้เลย', skip: 'ข้าม ›',
+  recDone: 'เทียบเสียงตัวเองกับต้นแบบดูนะ', srBtn: '🤖 ให้เครื่องลองฟัง', srOn: 'กำลังฟัง… พูดได้เลย', srOk: 'เครื่องฟังออก!', srGot: 'เครื่องได้ยินว่า', srNone: 'ไม่ได้ยินเสียง ลองอีกครั้งนะ', srOff: 'เครื่องนี้ใช้ระบบฟังเสียงไม่ได้ ใช้การอัดเสียงแทนนะ', noMic: 'ใช้ไมค์ไม่ได้ พูดออกเสียงดังๆ แล้วกดต่อไปได้เลย', skip: 'ข้าม ›',
   matchQ: 'จับคู่คำกับความหมาย', stepDone: 'เยี่ยมมาก!', nextIs: 'ต่อไป:', allDone: 'จบบทเรียนวันนี้แล้ว!',
   noVoice: 'ไม่พบเสียงภาษาเกาหลีในเครื่อง ไปที่ การตั้งค่า > การช่วยการเข้าถึง > เนื้อหาที่อ่านออกเสียง > เสียง > เกาหลี แล้วดาวน์โหลดเสียง',
   min: 'นาที', gold: 'โกลด์', words: 'คำ'
@@ -318,7 +318,7 @@ function hud() {
 /* ===== 활동 공통 ===== */
 function actHead(done, total) { return '<div class="ah"><button class="ib" id="ax" aria-label="ออก">✕</button><div class="bar"><i style="width:' + (total ? done / total * 100 : 0) + '%"></i></div><span class="cnt">' + done + ' / ' + total + '</span></div>'; }
 function enterAct() { inAct = true; document.body.classList.add('act'); lastAct = Date.now(); window.scrollTo(0, 0); }
-function exitAct() { inAct = false; document.body.classList.remove('act'); stopSay(); releaseMic(); save(); sync(false); home(); }
+function exitAct() { inAct = false; document.body.classList.remove('act'); stopSay(); releaseMic(); stopSR(); save(); sync(false); home(); }
 function bindCommon() {
   const b = $('ax'); if (b) b.onclick = exitAct;
   const t = $('trb'); if (t) t.onclick = () => { G.set.tr = !G.set.tr; save(); document.querySelectorAll('.hw').forEach(e => e.classList.toggle('all', G.set.tr)); };
@@ -478,6 +478,10 @@ function stepNew(done, count) {
 
 /* ===== 말하기: 듣기 → 따라 말하며 녹음 → 내 소리와 본보기 소리 번갈아 듣기 ===== */
 let rec = null, stream = null, micOK = true;
+/* 음성 인식(브라우저 내장)은 덤이다. 되는 폰에서만 단추가 보이고, 한 번이라도 막히면 그 뒤로는 숨긴다. */
+let sr = null, srOK = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+function stopSR() { try { if (sr) sr.abort(); } catch (e) { } sr = null; }
+function plain(s) { return String(s).replace(/[\s.,?!~·]/g, ''); }
 function releaseMic() { try { if (rec && rec.state === 'recording') rec.stop(); } catch (e) { } if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } }
 async function micStart(maxMs, onStop) {
   stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -499,26 +503,49 @@ function stepSpeak(done) {
   const items = speakItems(); let i = 0;
   (function show() {
     if (i >= items.length) { releaseMic(); G.sn = (G.sn + 3) % SENT.length; save(); return done(false); }
-    const it = items[i]; let mine = null, on = false;
+    const it = items[i]; let mine = null, on = false, counted = false, listening = false;
     stage.innerHTML = actHead(i, items.length) + '<div class="card"><p class="qt">' + T.speakQ + '</p>' + (it.e ? '<div class="emo">' + it.e + '</div>' : '') + wordHtml(it, it.sent)
       + '<div class="th" style="font-size:20px">' + esc(it.t) + '</div><div class="row"><button class="btn pk" id="rp">🔊 ' + T.model + '</button><button class="btn" id="rs">🐢</button><button class="btn" id="trb">ก</button></div>'
-      + '<button class="mic" id="mic" aria-label="ไมค์">🎙</button><p class="sub" id="mst">' + (micOK ? T.micHint : T.noMic) + '</p><div class="row" id="aft"></div><button class="link" id="sk">' + T.skip + '</button></div>';
+      + '<button class="mic" id="mic" aria-label="ไมค์">🎙</button><p class="sub" id="mst">' + (micOK ? T.micHint : T.noMic) + '</p>' + (srOK ? '<button class="btn" id="srb">' + T.srBtn + '</button><p class="sub" id="srt"></p>' : '') + '<div class="row" id="aft"></div><button class="link" id="sk">' + T.skip + '</button></div>';
     bindCommon();
     const model = slow => say(it.k, slow);
     $('rp').onclick = () => model(false); $('rs').onclick = () => model(true); model(false);
-    const nextItem = () => { stopSay(); i++; show(); };
+    const nextItem = () => { stopSay(); stopSR(); i++; show(); };
+    const count = () => { if (!counted) { counted = true; day().sp++; save(); } };
     $('sk').onclick = nextItem;
     function after() {
-      day().sp++; save();
+      count();
       $('aft').innerHTML = (mine ? '<button class="btn" id="pm">▶ ' + T.mine + '</button>' : '') + '<button class="btn p g" id="ok">✓ ' + T.next + '</button>';
       if (mine) $('pm').onclick = () => { stopSay(); new Audio(mine).play().catch(() => { }); };
       $('ok').onclick = nextItem; $('sk').hidden = true;
     }
+    const srb = $('srb'), srt = $('srt');
+    if (srb) srb.onclick = () => {
+      if (listening) return stopSR();
+      if (on) return;
+      stopSay(); stopSR();
+      let got = false;
+      try {
+        const r = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        r.lang = 'ko-KR'; r.interimResults = false; r.maxAlternatives = 5;
+        r.onresult = e => {
+          got = true; if (!srb.isConnected) return;
+          // 숫자 단어는 인식기가 '일'을 '1'로 적어 주기도 해서 뜻(숫자)과 같아도 맞은 것으로 본다.
+          const alts = Array.from(e.results[0], a => a.transcript), hit = alts.some(a => plain(a) === plain(it.k) || plain(a) === it.t);
+          srt.innerHTML = hit ? '<span class="good">✓ ' + T.srOk + '</span>' : T.srGot + ' “<b>' + esc(alts[0]) + '</b>”';
+          if (hit) FX.right(0);
+          after();
+        };
+        r.onerror = e => { if (e.error === 'no-speech' || e.error === 'aborted') return; got = true; srOK = false; if (srb.isConnected) { srb.hidden = true; srt.textContent = T.srOff; } };
+        r.onend = () => { if (sr === r) sr = null; listening = false; if (!srb.isConnected) return; srb.textContent = T.srBtn; if (!got) srt.textContent = T.srNone; };
+        sr = r; r.start(); listening = true; srb.textContent = '⏹ ' + T.srOn; srt.textContent = '';
+      } catch (e) { srOK = false; srb.hidden = true; }
+    };
     $('mic').hidden = !micOK;
-    if (!micOK) { $('aft').innerHTML = '<button class="btn p g" id="ok">✓ ' + T.next + '</button>'; $('ok').onclick = () => { day().sp++; save(); nextItem(); }; return; }
+    if (!micOK) { $('aft').innerHTML = '<button class="btn p g" id="ok">✓ ' + T.next + '</button>'; $('ok').onclick = () => { count(); nextItem(); }; return; }
     $('mic').onclick = () => {
       if (on) { try { rec.stop(); } catch (e) { } return; }
-      stopSay(); on = true; $('mic').classList.add('on'); $('mst').textContent = T.recOn;
+      stopSay(); stopSR(); on = true; $('mic').classList.add('on'); $('mst').textContent = T.recOn;
       micStart(it.sent ? 9000 : 5000, url => {
         on = false; mine = url; if (!$('mic')) return;
         $('mic').classList.remove('on'); $('mst').textContent = T.recDone;
