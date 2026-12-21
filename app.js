@@ -55,7 +55,7 @@ function norm(d) {
   d.hg = d.hg || 0;           // 끝낸 한글 과 수
   d.sn = d.sn || 0;           // 다음에 배울 생존 문장 자리
   d.ln = d.ln || { k: '', ids: [] };   // 가장 최근에 배운 새 단어(말하기에서 씀)
-  d.set = Object.assign({ nw: 10, snd: true, tr: false }, d.set || {});
+  d.set = Object.assign({ nw: 15, snd: true, tr: false }, d.set || {});
   d.bs = d.bs || {};          // 이미 축하한 보너스
   d.pr = d.pr || [];          // 받은 칭찬: {id, g 골드, m 한마디, f 보낸 사람, t 시각}
   d.sp = d.sp || [];          // 상점에서 쓴 골드: {id 물건, g, t}
