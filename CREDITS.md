@@ -7,3 +7,7 @@
 이 자료는 원본과 같은 조건인 크리에이티브 커먼즈 저작자표시-동일조건변경허락 2.0 대한민국 라이선스(CC BY-SA 2.0 KR, https://creativecommons.org/licenses/by-sa/2.0/kr/)로 배포한다.
 
 `words/sentences.json`의 생존 문장과 태국어 뜻은 직접 썼다.
+
+## 아바타 그림
+
+`avatar/px/`의 도트 그림(몸, 머리, 옷, 신발, 모자, 장신구, 펫, 배경)은 이 앱을 위해 그림 생성 AI(OpenAI Codex CLI의 그림 생성 기능)로 새로 만든 것이다. 기존 게임이나 캐릭터의 그림을 가져오거나 본뜨지 않았다. 만드는 데 쓴 지시문은 `tools/avatar_items.tsv`와 `tools/avatar_gen.py`에 있다.

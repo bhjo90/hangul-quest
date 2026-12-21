@@ -1,158 +1,120 @@
 'use strict';
-/* 겹쳐 입히는 아바타. viewBox 0 0 240 320, 발은 y=288 근처.
-   그리는 순서: 배경 → 뒷머리 → 몸 → 신발 → 아래옷 → 윗옷 → 손 → 얼굴 → 앞머리 → 모자 → 펫.
-   선은 모두 가지색(#2b1a3d) 3px, 면은 납작한 색 + 그림자 하나 + 하이라이트 하나. */
+/* 도트 아바타. avatar/px 안의 조각 그림(가로세로 221칸, 투명 PNG)을 정해진 순서로 포개 그린다.
+   조각은 모두 같은 몸에 맞춰 만든 것이라 어떤 조합으로 겹쳐도 자리가 맞는다. 그림 만드는 법은 tools/avatar_gen.py, avatar_cut.py. */
 const AV = (function () {
-  const O = '#2b1a3d', SK = '#ffe2d0', SKS = '#f3c4ae';
-  const st = 'stroke="' + O + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"';
-  // 팔다리처럼 굵은 선은 테두리 선 위에 색 선을 덧그려 만든다.
-  const limb = (d, w, c) => '<path d="' + d + '" fill="none" stroke="' + O + '" stroke-width="' + (w + 6) + '" stroke-linecap="round" stroke-linejoin="round"/><path d="' + d + '" fill="none" stroke="' + c + '" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round"/>';
-  const mirror = s => s + '<g transform="translate(240,0) scale(-1,1)">' + s + '</g>';
-  const star = (x, y, r, c) => { let p = ''; for (let i = 0; i < 10; i++) { const a = Math.PI / 5 * i - Math.PI / 2, q = i % 2 ? r * 0.45 : r; p += (i ? 'L' : 'M') + (x + q * Math.cos(a)).toFixed(1) + ' ' + (y + q * Math.sin(a)).toFixed(1); } return '<path d="' + p + 'Z" fill="' + c + '" ' + st + ' stroke-width="2"/>'; };
-
-  const body =
-    mirror(limb('M94 186 L81 224', 14, SK)) + mirror(limb('M108 236 L106 276', 15, SK))
-    + '<path d="M94 176 Q120 168 146 176 L150 232 Q120 240 90 232 Z" fill="' + SK + '" ' + st + '/>'
-    + mirror('<ellipse cx="57" cy="126" rx="8" ry="10" fill="' + SK + '" ' + st + '/>')
-    + '<path d="M120 60 C160 60 184 88 184 124 C184 160 157 180 120 180 C83 180 56 160 56 124 C56 88 80 60 120 60 Z" fill="' + SK + '" ' + st + '/>'
-    + '<path d="M66 150 C78 172 100 180 120 180 C140 180 162 172 174 150 C160 166 140 172 120 172 C100 172 80 166 66 150 Z" fill="' + SKS + '"/>';
-
-  const hands = mirror('<circle cx="80" cy="229" r="8.5" fill="' + SK + '" ' + st + '/>');
-
-  const face = '<g class="av-eyes">' + mirror(
-    '<ellipse cx="96" cy="130" rx="10.5" ry="14.5" fill="' + O + '"/><ellipse cx="96" cy="133" rx="7.5" ry="10" fill="#7c4dff"/><ellipse cx="96" cy="137" rx="5" ry="5.5" fill="#b79cff"/>'
-    + '<circle cx="92" cy="124" r="4" fill="#fff"/><circle cx="100" cy="137" r="2" fill="#fff"/>'
-    + '<path d="M84 119 Q94 110 107 117" fill="none" ' + st + ' stroke-width="3.5"/>') + '</g>'
-    + mirror('<ellipse cx="78" cy="150" rx="9" ry="5" fill="#ff9ec7" opacity=".75"/>')
-    + '<path d="M113 153 Q120 160 127 153" fill="#ff6fb5" ' + st + ' stroke-width="2.5"/>';
-
-  const hairTop = c => '<path d="M70 84 Q96 60 132 62" fill="none" stroke="' + c + '" stroke-width="5" stroke-linecap="round" opacity=".9"/>';
-  const HAIR = {
-    long: {
-      name: '긴 생머리',
-      back: '<path d="M54 112 C38 164 42 216 58 238 C84 248 156 248 182 238 C198 216 202 164 186 112 Z" fill="#2a1b4a" ' + st + '/><path d="M60 200 C62 222 70 236 80 240" fill="none" stroke="#4a3382" stroke-width="4" stroke-linecap="round"/>',
-      front: '<path d="M52 132 C46 80 82 46 120 46 C158 46 194 80 188 132 C186 146 182 154 176 158 C178 140 176 120 172 108 L152 112 L148 102 L124 110 L120 100 L96 110 L92 102 L68 108 C64 120 62 140 64 158 C58 154 54 146 52 132 Z" fill="#2a1b4a" ' + st + '/>' + hairTop('#5a3f9a')
-    },
-    twin: {
-      name: '양갈래',
-      back: mirror('<path d="M70 92 C30 88 14 140 28 204 C32 226 54 226 56 206 C52 172 60 140 82 118 Z" fill="#b79cff" ' + st + '/><path d="M36 150 C32 176 34 196 40 210" fill="none" stroke="#8b6fe0" stroke-width="4" stroke-linecap="round"/>'),
-      front: '<path d="M54 128 C48 80 84 46 120 46 C156 46 192 80 186 128 C182 118 178 112 172 110 C156 108 132 100 120 82 C108 100 84 108 68 110 C62 112 58 118 54 128 Z" fill="#b79cff" ' + st + '/>' + hairTop('#e4d8ff')
-        + mirror('<circle cx="66" cy="100" r="8" fill="#ff6fb5" ' + st + '/><circle cx="63" cy="97" r="2.5" fill="#ffd0e6"/>')
-    }
+  const N = 221, DIR = 'avatar/px/';
+  /* 꾸미는 자리: [열쇠, 태국어, 한국어] */
+  const SLOTS = [['hair', 'ทรงผม', '머리'], ['hc', 'สีผม', '머리 색'], ['face', 'สีหน้า', '표정'], ['top', 'เสื้อ', '윗옷'], ['bottom', 'กางเกง กระโปรง', '아래옷'], ['shoes', 'รองเท้า', '신발'],
+    ['hat', 'หมวก', '모자'], ['acc', 'เครื่องประดับ', '장신구'], ['back', 'ปีก หาง', '날개'], ['hand', 'ของในมือ', '손에 든 것'], ['pet', 'สัตว์เลี้ยง', '펫'], ['bg', 'ฉากหลัง', '배경']];
+  const OPT = { hat: 1, acc: 1, back: 1, hand: 1, pet: 1 };   // 비워 둘 수 있는 자리
+  const START = { hair: 'hair_long', hc: 'hc_lav', face: 'face_smile', top: 'top_tee', bottom: 'bottom_jeans', shoes: 'shoes_sneakers', bg: 'bg_none' };
+  /* 물건: 이름 = [자리, 태국어, 한국어, 값, 덧붙임]. 값 0은 처음부터 가진 것.
+     덧붙임 need: 골드로 못 사고 조건을 채우면 받는 것. full: 한 벌 옷(아래옷을 가린다). */
+  const I = {
+    hair_long: ['hair', 'ผมยาวตรง', '긴 생머리', 0], hair_bob: ['hair', 'ผมบ๊อบ', '단발', 0], hair_pony: ['hair', 'หางม้า', '포니테일', 200], hair_wavy: ['hair', 'ผมลอน', '웨이브', 200],
+    hair_braids: ['hair', 'เปียคู่', '땋은 머리', 300], hair_buns: ['hair', 'ดังโงะคู่', '만두 머리', 300], hair_twin: ['hair', 'ทวินเทล', '양 갈래', 400],
+    hc_lav: ['hc', 'ลาเวนเดอร์', '연보라', 0], hc_black: ['hc', 'ดำ', '검정', 0], hc_brown: ['hc', 'น้ำตาล', '갈색', 0], hc_blonde: ['hc', 'บลอนด์', '금발', 150], hc_red: ['hc', 'แดง', '빨강', 150],
+    hc_purple: ['hc', 'ม่วงเข้ม', '진보라', 150], hc_pink: ['hc', 'ชมพู', '분홍', 250], hc_blue: ['hc', 'ฟ้า', '하늘색', 250], hc_mint: ['hc', 'มินต์', '민트', 250], hc_silver: ['hc', 'เงิน', '은색', 300],
+    face_smile: ['face', 'ยิ้ม', '미소', 0], face_wink: ['face', 'ขยิบตา', '윙크', 150], face_happy: ['face', 'หัวเราะ', '활짝 웃음', 150], face_pout: ['face', 'งอน', '삐짐', 150], face_cool: ['face', 'เท่', '시크', 200], face_star: ['face', 'ตาเป็นประกาย', '반짝 눈', 300],
+    top_tee: ['top', 'เสื้อยืดหัวใจ', '하트 티셔츠', 0], top_moon: ['top', 'เสื้อยืดพระจันทร์', '달 티셔츠', 250], top_stripe: ['top', 'เสื้อลายทาง', '줄무늬 티', 250], top_hoodie: ['top', 'ฮู้ดดี้ม่วง', '후드티', 300],
+    top_knit: ['top', 'สเวตเตอร์', '스웨터', 300], top_cardigan: ['top', 'คาร์ดิแกน', '카디건', 350], top_varsity: ['top', 'แจ็กเก็ตเบสบอล', '야구 점퍼', 450], top_uniform: ['top', 'ชุดนักเรียนเกาหลี', '교복', 500],
+    top_padding: ['top', 'ลองแพดดิ้ง', '롱패딩', 600, { full: 1 }], top_goth: ['top', 'เดรสโกธิค', '고딕 원피스', 1500, { full: 1 }], top_hanbok: ['top', 'ฮันบก', '한복', 0, { full: 1, need: ['words', 300] }],
+    bottom_jeans: ['bottom', 'ยีนส์', '청바지', 0], bottom_sweat: ['bottom', 'กางเกงวอร์ม', '트레이닝 바지', 200], bottom_skirt: ['bottom', 'กระโปรงลายสก็อต', '체크 치마', 250], bottom_shorts: ['bottom', 'ขาสั้นดำ', '검은 반바지', 250],
+    bottom_cargo: ['bottom', 'คาร์โก้ดำ', '카고 바지', 350], bottom_uniform: ['bottom', 'กระโปรงนักเรียน', '교복 치마', 400], bottom_tutu: ['bottom', 'กระโปรงตูตู', '튀튀 치마', 450],
+    shoes_sneakers: ['shoes', 'ผ้าใบขาว', '흰 운동화', 0], shoes_slipper: ['shoes', 'สลิปเปอร์กระต่าย', '토끼 슬리퍼', 200], shoes_hightop: ['shoes', 'ผ้าใบหุ้มข้อ', '하이탑', 250], shoes_loafer: ['shoes', 'โลฟเฟอร์', '로퍼', 300],
+    shoes_mary: ['shoes', 'แมรี่เจน', '메리제인', 350], shoes_boots: ['shoes', 'บูทส้นตึก', '통굽 부츠', 400], shoes_kkotsin: ['shoes', 'รองเท้าดอกไม้', '꽃신', 0, { need: ['hg', 14] }],
+    hat_ribbon: ['hat', 'โบว์ใหญ่', '리본', 200], hat_beanie: ['hat', 'หมวกไหมพรม', '비니', 250], hat_cap: ['hat', 'หมวกแก๊ป', '야구 모자', 250], hat_beret: ['hat', 'เบเร่ต์', '베레모', 300],
+    hat_ears: ['hat', 'ที่คาดผมหูแมว', '고양이 귀', 350], hat_flower: ['hat', 'มงกุฎดอกไม้', '화관', 400], hat_witch: ['hat', 'หมวกแม่มด', '마녀 모자', 500], hat_crown: ['hat', 'มงกุฎ', '왕관', 0, { need: ['streak', 30] }],
+    acc_sticker: ['acc', 'สติกเกอร์แก้ม', '볼 스티커', 150], acc_glasses: ['acc', 'แว่นกลม', '동그란 안경', 200], acc_choker: ['acc', 'โชคเกอร์', '초커', 200], acc_scarf: ['acc', 'ผ้าพันคอ', '목도리', 250],
+    acc_sunglass: ['acc', 'แว่นหัวใจ', '하트 선글라스', 300], acc_bag: ['acc', 'กระเป๋าสะพาย', '크로스백', 350], acc_headphone: ['acc', 'หูฟัง', '헤드폰', 400],
+    back_tail: ['back', 'หางแมว', '고양이 꼬리', 500], back_bat: ['back', 'ปีกค้างคาว', '박쥐 날개', 1200], back_angel: ['back', 'ปีกนางฟ้า', '천사 날개', 2000],
+    hand_milk: ['hand', 'นมกล้วย', '바나나 우유', 150], hand_cone: ['hand', 'ไอศกรีม', '아이스크림', 150], hand_boba: ['hand', 'ชานมไข่มุก', '버블티', 200], hand_tteok: ['hand', 'ต็อกบกกี', '떡볶이', 200],
+    hand_balloon: ['hand', 'ลูกโป่งหัวใจ', '하트 풍선', 300], hand_stick: ['hand', 'แท่งไฟ', '응원봉', 400],
+    pet_cat: ['pet', 'แมวดำ', '고양이', 800], pet_bunny: ['pet', 'กระต่าย', '토끼', 800], pet_puppy: ['pet', 'ลูกหมาจินโด', '진돗개', 1000], pet_ghost: ['pet', 'ผีน้อย', '꼬마 유령', 1200],
+    pet_bat: ['pet', 'ค้างคาวน้อย', '아기 박쥐', 1200], pet_tiger: ['pet', 'ลูกเสือ', '아기 호랑이', 0, { need: ['words', 600] }],
+    bg_none: ['bg', 'ไม่มีฉาก', '없음', 0], bg_room: ['bg', 'ห้องนอน', '내 방', 300], bg_school: ['bg', 'โรงเรียน', '학교', 500], bg_store: ['bg', 'ร้านสะดวกซื้อ', '편의점', 500],
+    bg_cherry: ['bg', 'ถนนดอกซากุระ', '벚꽃 길', 700], bg_river: ['bg', 'แม่น้ำฮัน', '한강', 800], bg_snow: ['bg', 'หมู่บ้านฮันอก', '한옥 마을', 800], bg_stage: ['bg', 'เวทีคอนเสิร์ต', '콘서트 무대', 1000]
   };
-
-  const TOP = {
-    uniform: {
-      name: '교복',
-      svg: mirror(limb('M94 186 L88 204', 18, '#ffffff'))
-        + '<path d="M92 176 Q120 168 148 176 L152 230 Q120 238 88 230 Z" fill="#ffffff" ' + st + '/><path d="M140 180 L150 230 Q138 234 128 235 Z" fill="#e6defa"/>'
-        + '<path d="M102 173 L120 192 L110 200 L96 178 Z" fill="#b79cff" ' + st + '/><path d="M138 173 L120 192 L130 200 L144 178 Z" fill="#b79cff" ' + st + '/>'
-        + '<path d="M120 194 L104 186 L104 204 Z" fill="#ff6fb5" ' + st + '/><path d="M120 194 L136 186 L136 204 Z" fill="#ff6fb5" ' + st + '/><path d="M116 196 L112 216 L120 210 L128 216 L124 196 Z" fill="#ff4f9f" ' + st + '/><circle cx="120" cy="195" r="5" fill="#ff8fc4" ' + st + '/>'
-    },
-    hoodie: {
-      name: '후드티',
-      svg: mirror(limb('M92 188 L79 222', 20, '#8b5cf6'))
-        + '<path d="M84 178 Q120 166 156 178 L160 242 Q120 252 80 242 Z" fill="#8b5cf6" ' + st + '/><path d="M146 184 L158 242 Q144 247 132 248 Z" fill="#6f3fe0"/>'
-        + '<path d="M80 236 Q120 246 160 236 L160 242 Q120 252 80 242 Z" fill="#5b2ea6" ' + st + '/>'
-        + '<path d="M102 222 Q120 216 138 222 L140 238 Q120 242 100 238 Z" fill="#7a48ea" ' + st + '/>'
-        + '<path d="M94 178 Q120 204 146 178 Q140 168 120 170 Q100 168 94 178 Z" fill="#5b2ea6" ' + st + '/>'
-        + '<path d="M112 190 L110 208 M128 190 L130 208" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>'
-        + star(120, 206, 9, '#ffd166')
-    },
-    hanbok: {
-      name: '한복 저고리',
-      svg: mirror('<path d="M98 178 C84 182 72 200 68 220 L88 230 C92 214 100 204 108 198 Z" fill="#d9c8ff" ' + st + '/><path d="M68 220 L88 230 L91 221 L72 211 Z" fill="#ff6fb5" ' + st + '/>')
-        + '<path d="M90 176 Q120 168 150 176 L153 214 Q120 221 87 214 Z" fill="#ff9ccb" ' + st + '/><path d="M142 180 L152 214 Q140 218 130 219 Z" fill="#f47fb6"/>'
-        + '<path d="M132 170 L112 200 L120 206 L142 174 Z" fill="#fff" ' + st + '/>'
-        + '<path d="M106 170 L128 204 L137 199 L116 168 Z" fill="#8b5cf6" ' + st + '/><path d="M108 171 L128 201" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>'
-        + '<path d="M128 202 C142 196 150 204 144 212 C140 216 132 212 128 206 Z" fill="#ff4f9f" ' + st + '/><path d="M127 204 L121 246 L129 244 L133 208 Z" fill="#ff4f9f" ' + st + '/><path d="M131 206 L140 240 L147 236 L138 206 Z" fill="#ff6fb5" ' + st + '/>'
-    }
+  /* 머리 색: 밝기에 따라 [테두리, 그늘, 바탕, 밝은 곳, 반짝임] 다섯 색 사이를 이어 칠한다. 연보라는 원래 그림 그대로다. */
+  const HC = {
+    hc_black: ['#0d0a14', '#1f1a2b', '#2f2940', '#4a4263', '#8f86ad'], hc_brown: ['#2a1410', '#5a3020', '#7d4a2e', '#a0683f', '#d9a878'], hc_blonde: ['#6b4a10', '#c9952e', '#ecc55a', '#f7df8a', '#fff6c9'],
+    hc_red: ['#4d0a14', '#b3202f', '#de3b47', '#f56e6e', '#ffc2b8'], hc_purple: ['#1f0a33', '#4a1a73', '#6a2a9c', '#8f4fc4', '#c9a0ee'], hc_pink: ['#7a1f4d', '#e0559a', '#ff86bd', '#ffb0d5', '#ffe3f1'],
+    hc_blue: ['#1c2f73', '#4a78d6', '#78a4f2', '#a9c8ff', '#e6f0ff'], hc_mint: ['#14524f', '#3fb7a6', '#74dcc8', '#a8f0e0', '#e5fff8'], hc_silver: ['#3d3a4d', '#9b98ad', '#c6c4d4', '#e2e1ec', '#ffffff']
   };
+  const STOPS = [0.2, 0.52, 0.68, 0.8, 0.93];   // 연보라 원본에서 다섯 색이 놓인 밝기
+  const SW = { hc_lav: '#c9a3ea' };              // 머리 색 견본(나머지는 바탕색을 쓴다)
+  /* 상점 작은 그림에서 보여 줄 네모: [왼쪽, 위, 한 변] */
+  const ZONE = { hair: [38, 0, 146], face: [60, 22, 100], top: [50, 78, 120], bottom: [50, 110, 120], shoes: [66, 158, 90], hat: [50, 0, 120], acc: [56, 30, 110], back: [20, 40, 180], hand: [100, 40, 120], pet: [128, 128, 93], bg: [0, 0, N] };
 
-  const BOTTOM = {
-    skirt: {
-      name: '체크 치마',
-      svg: '<path d="M90 222 L150 222 L166 262 Q120 274 74 262 Z" fill="#5b2ea6" ' + st + '/>'
-        + '<path d="M83 240 Q120 250 157 240 M79 251 Q120 262 161 251" fill="none" stroke="#b79cff" stroke-width="2.5"/>'
-        + '<path d="M104 223 L96 268 M120 223 L120 271 M136 223 L144 268" fill="none" stroke="#2b1a3d" stroke-width="2" opacity=".55"/>'
-        + '<path d="M112 223 L108 270 M128 223 L132 270" fill="none" stroke="#ff6fb5" stroke-width="2"/>'
-        + '<path d="M88 220 L152 220 L152 228 L88 228 Z" fill="#2b1d3f" ' + st + '/>'
-    },
-    jeans: {
-      name: '청바지',
-      svg: mirror(limb('M107 238 L105 270', 19, '#46539e'))
-        + '<path d="M88 222 L152 222 L154 244 Q120 252 86 244 Z" fill="#46539e" ' + st + '/><path d="M120 226 L120 246" fill="none" ' + st + ' stroke-width="2.5"/>'
-        + mirror('<path d="M94 266 L116 268" fill="none" stroke="#8f9be0" stroke-width="3" stroke-linecap="round"/>')
-        + '<path d="M88 220 L152 220 L152 227 L88 227 Z" fill="#35407e" ' + st + '/>'
-    }
-  };
-
-  const SHOES = {
-    sneakers: {
-      name: '운동화',
-      svg: mirror('<path d="M88 286 C86 274 94 268 106 268 C116 268 120 276 120 286 L120 290 L88 290 Z" fill="#fff" ' + st + '/><path d="M86 286 L122 286 L122 293 Q104 296 86 293 Z" fill="#8b5cf6" ' + st + '/><path d="M96 276 L108 276" fill="none" stroke="#ff6fb5" stroke-width="3" stroke-linecap="round"/>')
-    }
-  };
-
-  const HAT = {
-    beanie: {
-      name: '비니',
-      svg: '<path d="M56 106 C52 62 88 40 120 40 C152 40 188 62 184 106 Q120 90 56 106 Z" fill="#1b1226" ' + st + '/><path d="M74 66 Q96 50 124 50" fill="none" stroke="#4b3470" stroke-width="5" stroke-linecap="round"/>'
-        + '<path d="M54 102 Q120 84 186 102 L186 120 Q120 102 54 120 Z" fill="#3a2756" ' + st + '/>'
-        + '<circle cx="154" cy="104" r="9" fill="#ffd166" ' + st + ' stroke-width="2.5"/><circle cx="158" cy="101" r="7" fill="#3a2756"/>'
-    }
-  };
-
-  const PET = {
-    cat: {
-      name: '까만 고양이',
-      svg: '<path d="M208 288 C226 286 228 266 216 262" fill="none" ' + st + ' stroke-width="9"/><path d="M208 288 C226 286 228 266 216 262" fill="none" stroke="#1b1226" stroke-width="4" stroke-linecap="round"/>'
-        + '<ellipse cx="198" cy="278" rx="17" ry="14" fill="#1b1226" ' + st + '/>'
-        + '<path d="M184 250 L182 232 L196 242 Z" fill="#1b1226" ' + st + '/><path d="M212 250 L214 232 L200 242 Z" fill="#1b1226" ' + st + '/>'
-        + '<ellipse cx="198" cy="256" rx="16" ry="14" fill="#1b1226" ' + st + '/>'
-        + '<ellipse cx="191" cy="255" rx="3.2" ry="4.5" fill="#ffd166"/><ellipse cx="205" cy="255" rx="3.2" ry="4.5" fill="#ffd166"/><ellipse cx="191" cy="255" rx="1.1" ry="3.6" fill="#1b1226"/><ellipse cx="205" cy="255" rx="1.1" ry="3.6" fill="#1b1226"/>'
-        + '<path d="M196 261 L200 261 L198 263.5 Z" fill="#ff9ec7"/>'
-        + '<path d="M198 269 L186 263 L186 275 Z" fill="#ff6fb5" ' + st + ' stroke-width="2"/><path d="M198 269 L210 263 L210 275 Z" fill="#ff6fb5" ' + st + ' stroke-width="2"/><circle cx="198" cy="269" r="3.2" fill="#ff9ec7" ' + st + ' stroke-width="2"/>'
-    }
-  };
-
-  const petal = (x, y, r) => '<ellipse cx="' + x + '" cy="' + y + '" rx="4" ry="2.4" fill="#ffc2dd" transform="rotate(' + r + ' ' + x + ' ' + y + ')"/>';
-  const blossom = (x, y, r, c) => '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + c + '"/>';
-  const BG = {
-    cherry: {
-      name: '벚꽃 길',
-      svg: '<defs><linearGradient id="bgC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a2a8a"/><stop offset=".55" stop-color="#c065c8"/><stop offset="1" stop-color="#ffb3d1"/></linearGradient></defs>'
-        + '<rect width="240" height="320" fill="url(#bgC)"/><circle cx="190" cy="56" r="22" fill="#fff3c4" opacity=".9"/>'
-        + '<path d="M0 232 Q60 204 120 226 T240 214 V320 H0 Z" fill="#8e4fb0" opacity=".7"/>'
-        + '<path d="M0 262 H240 V320 H0 Z" fill="#6a3d8f"/><path d="M0 262 H240" stroke="#ffd0e6" stroke-width="3" opacity=".6"/><path d="M20 292 H60 M100 300 H150 M190 290 H226" stroke="#8a5bb5" stroke-width="4" stroke-linecap="round"/>'
-        + '<path d="M22 270 C24 220 18 170 30 120" fill="none" stroke="#3a1f5c" stroke-width="10" stroke-linecap="round"/><path d="M28 170 C44 150 56 140 70 138" fill="none" stroke="#3a1f5c" stroke-width="6" stroke-linecap="round"/>'
-        + blossom(30, 104, 34, '#ff9ccb') + blossom(64, 122, 26, '#ffb7da') + blossom(8, 138, 24, '#ffb7da') + blossom(46, 80, 22, '#ffc9e3') + blossom(84, 100, 16, '#ff9ccb')
-        + blossom(226, 120, 30, '#ff9ccb') + blossom(204, 146, 18, '#ffb7da') + '<path d="M232 270 C230 220 234 180 226 140" fill="none" stroke="#3a1f5c" stroke-width="9" stroke-linecap="round"/>'
-        + petal(96, 60, 20) + petal(150, 96, -30) + petal(120, 150, 40) + petal(170, 190, 10) + petal(60, 200, -20) + petal(200, 240, 30) + petal(40, 250, 60) + petal(140, 280, -40)
-    },
-    store: {
-      name: '편의점 앞',
-      svg: '<rect width="240" height="320" fill="#1a1436"/>'
-        + '<circle cx="30" cy="30" r="1.8" fill="#fff"/><circle cx="90" cy="18" r="1.4" fill="#fff"/><circle cx="150" cy="34" r="1.8" fill="#fff"/><circle cx="206" cy="16" r="1.4" fill="#fff"/><circle cx="222" cy="50" r="1.6" fill="#fff"/><circle cx="60" cy="52" r="1.2" fill="#fff"/>'
-        + '<rect x="12" y="66" width="216" height="196" rx="6" fill="#2d2350" ' + st + '/>'
-        + '<rect x="12" y="66" width="216" height="34" rx="6" fill="#8b5cf6" ' + st + '/><path d="M12 84 H228" stroke="#ff6fb5" stroke-width="6"/><path d="M12 92 H228" stroke="#fff" stroke-width="3"/>'
-        + '<rect x="96" y="72" width="48" height="10" rx="5" fill="#fff"/>'
-        + '<rect x="24" y="112" width="120" height="110" rx="4" fill="#fff0b8" ' + st + '/><path d="M84 112 V222 M24 150 H144 M24 186 H144" stroke="#e0b860" stroke-width="3"/>'
-        + '<rect x="32" y="124" width="12" height="22" rx="2" fill="#ff6fb5"/><rect x="48" y="128" width="12" height="18" rx="2" fill="#8b5cf6"/><rect x="64" y="122" width="12" height="24" rx="2" fill="#5fe3a1"/><rect x="92" y="126" width="12" height="20" rx="2" fill="#5fb8ff"/><rect x="108" y="124" width="12" height="22" rx="2" fill="#ff6fb5"/><rect x="124" y="130" width="12" height="16" rx="2" fill="#ffd166"/>'
-        + '<rect x="34" y="162" width="16" height="20" rx="2" fill="#5fb8ff"/><rect x="56" y="160" width="14" height="22" rx="2" fill="#ffd166"/><rect x="96" y="164" width="14" height="18" rx="2" fill="#8b5cf6"/><rect x="116" y="160" width="16" height="22" rx="2" fill="#5fe3a1"/>'
-        + '<rect x="158" y="112" width="58" height="150" rx="4" fill="#ffe9a0" ' + st + '/><path d="M187 112 V262" ' + st + '/><rect x="178" y="180" width="5" height="18" rx="2" fill="#2b1a3d"/><rect x="191" y="180" width="5" height="18" rx="2" fill="#2b1a3d"/>'
-        + '<path d="M0 262 H240 V320 H0 Z" fill="#3a2c63"/><path d="M0 262 H240" ' + st + '/><path d="M12 262 L-8 320 H248 L228 262 Z" fill="#fff0b8" opacity=".16"/>'
-    }
-  };
-
-  const CAT = { bg: BG, hair: HAIR, top: TOP, bottom: BOTTOM, shoes: SHOES, hat: HAT, pet: PET };
-  function render(s) {
-    const h = HAIR[s.hair], g = (cat, id) => id && cat[id] ? cat[id].svg : '';
-    return '<svg class="av" viewBox="0 0 240 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="avatar">'
-      + '<defs><clipPath id="avClip"><rect width="240" height="320" rx="22"/></clipPath></defs><g clip-path="url(#avClip)">'
-      + g(BG, s.bg) + '<ellipse cx="120" cy="292" rx="52" ry="7" fill="#1b1226" opacity=".3"/>'
-      + '<g class="av-body">' + (h ? h.back : '') + body + g(SHOES, s.shoes) + g(BOTTOM, s.bottom) + g(TOP, s.top) + hands + face + (h ? h.front : '') + g(HAT, s.hat) + '</g>'
-      + g(PET, s.pet) + '</g></svg>';
+  const cache = {};
+  function img(name) {
+    return cache[name] || (cache[name] = new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = DIR + name + '.png'; }));
   }
-  return { CAT, render };
+  function blank() { const c = document.createElement('canvas'); c.width = c.height = N; return c; }
+  function rgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+  /* 머리카락을 색칠하고, 몸 앞에 놓인 부분(앞머리, 어깨 앞으로 내려온 머리)과 몸 밖 부분으로 나눈다.
+     몸 밖 부분은 옷보다 먼저, 몸 앞 부분은 옷보다 나중에 그려야 땋은 머리가 옷에 가려지지 않는다. */
+  function hair(id, hc) {
+    const key = id + '|' + hc;
+    return cache[key] || (cache[key] = Promise.all([img(id), img('body')]).then(([h, body]) => {
+      if (!h || !body) return null;
+      const c = blank(), x = c.getContext('2d'); x.drawImage(h, 0, 0);
+      const ramp = HC[hc] && HC[hc].map(rgb);
+      if (ramp) {
+        const d = x.getImageData(0, 0, N, N), p = d.data;
+        for (let i = 0; i < p.length; i += 4) {
+          if (!p[i + 3]) continue;
+          const L = (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) / 255;
+          let k = 0; while (k < 3 && L > STOPS[k + 1]) k++;
+          const t = Math.min(1, Math.max(0, (L - STOPS[k]) / (STOPS[k + 1] - STOPS[k]))), a = ramp[k], b = ramp[k + 1];
+          p[i] = a[0] + (b[0] - a[0]) * t; p[i + 1] = a[1] + (b[1] - a[1]) * t; p[i + 2] = a[2] + (b[2] - a[2]) * t;
+        }
+        x.putImageData(d, 0, 0);
+      }
+      const front = blank(), fx = front.getContext('2d'); fx.drawImage(c, 0, 0); fx.globalCompositeOperation = 'destination-in'; fx.drawImage(body, 0, 0);
+      const back = blank(), bx = back.getContext('2d'); bx.drawImage(c, 0, 0); bx.globalCompositeOperation = 'destination-out'; bx.drawImage(body, 0, 0);
+      return { front, back };
+    }));
+  }
+  function has(eq, s) { return eq[s] && I[eq[s]] && I[eq[s]][0] === s ? eq[s] : null; }
+  /* 차림(eq)을 그림판에 그린다. o.face: 표정을 잠깐 바꿔 그림(축하할 때), o.bg === false: 배경 없이. */
+  async function draw(cv, eq, o) {
+    o = o || {};
+    const tok = cv._tok = (cv._tok || 0) + 1;
+    const top = has(eq, 'top'), full = top && I[top][4] && I[top][4].full, face = o.face || has(eq, 'face'), bg = o.bg === false ? null : has(eq, 'bg');
+    const names = [bg !== 'bg_none' ? bg : null, has(eq, 'back'), 'body', face !== 'face_smile' ? face : null, has(eq, 'shoes'), full ? null : has(eq, 'bottom'), top, has(eq, 'acc'), has(eq, 'hand'), has(eq, 'hat'), has(eq, 'pet')];
+    const [ims, hr] = await Promise.all([Promise.all(names.map(n => n ? img(n) : null)), has(eq, 'hair') ? hair(eq.hair, has(eq, 'hc') || 'hc_lav') : null]);
+    if (cv._tok !== tok) return;   // 그사이 다른 차림을 그리기 시작했으면 버린다.
+    if (cv.width !== N) cv.width = cv.height = N;
+    // 캐릭터만 따로 그린 뒤, 한 칸 두께의 밝은 테를 둘러 배경 위에 올린다. 어두운 옷·머리가 배경에 묻히지 않게 한다.
+    const ch = document.createElement('canvas'); ch.width = ch.height = N;
+    const c = ch.getContext('2d'), put = i => { if (ims[i]) c.drawImage(ims[i], 0, 0); };
+    put(1); if (hr) c.drawImage(hr.back, 0, 0);
+    for (let i = 2; i <= 6; i++) put(i);
+    if (hr) c.drawImage(hr.front, 0, 0);
+    for (let i = 7; i <= 10; i++) put(i);
+    const rim = document.createElement('canvas'); rim.width = rim.height = N;
+    const r = rim.getContext('2d');
+    r.drawImage(ch, 0, 0); r.globalCompositeOperation = 'source-in'; r.fillStyle = '#f3eaff'; r.fillRect(0, 0, N, N);
+    const x = cv.getContext('2d'); x.clearRect(0, 0, N, N);
+    if (ims[0]) { x.drawImage(ims[0], 0, 0); x.fillStyle = 'rgba(27,18,38,.22)'; x.fillRect(0, 0, N, N); }   // 배경은 살짝 눌러 캐릭터가 앞에 서게 한다.
+    else { x.fillStyle = 'rgba(15,6,30,.4)'; x.beginPath(); x.ellipse(N / 2, 212, 36, 5, 0, 0, 6.3); x.fill(); }   // 발밑 그림자
+    x.globalAlpha = ims[0] ? 0.9 : 0.6;
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(d => x.drawImage(rim, d[0], d[1]));
+    x.globalAlpha = 1;
+    x.drawImage(ch, 0, 0);
+  }
+  /* 상점 작은 그림: 그 자리만 크게 잘라, 흐린 몸 위에 물건을 올려 보여 준다. */
+  async function thumb(cv, id) {
+    const s = I[id][0], z = ZONE[s];
+    cv.width = cv.height = z[2];
+    const x = cv.getContext('2d'), g = im => { if (im) x.drawImage(im, -z[0], -z[1]); };
+    if (s === 'bg') { g(await img(id)); return; }
+    const body = await img('body');
+    if (s === 'hair') { const h = await hair(id, 'hc_lav'); if (!h) return; x.globalAlpha = 0.45; g(body); x.globalAlpha = 1; g(h.back); g(h.front); return; }
+    x.globalAlpha = s === 'face' ? 1 : 0.45; g(body); x.globalAlpha = 1;
+    if (id !== 'face_smile') g(await img(id));
+  }
+  function swatch(id) { return SW[id] || HC[id][2]; }
+  return { N, SLOTS, OPT, START, I, draw, thumb, swatch };
 })();

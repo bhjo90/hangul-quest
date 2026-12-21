@@ -170,3 +170,39 @@ h2{margin:0 0 6px;font-size:22px}
 @keyframes shake{20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
 @media (prefers-reduced-motion:reduce){.pop,.shake,.mic.on,.ft{animation:none}}
 .hw:not(.all) .sy i.hid{visibility:hidden}
+
+/* 아바타와 상점 */
+.av{display:block;width:221px;height:221px;image-rendering:pixelated;image-rendering:crisp-edges;margin:0 auto}
+.avbox{flex:none;width:223px;height:223px;padding:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:radial-gradient(circle at 50% 46%,rgba(190,165,255,.62),rgba(167,139,250,0) 68%),var(--bg2)}
+.hero{display:flex;gap:12px;align-items:stretch;margin-bottom:14px}
+.hinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;justify-content:center}
+.hinfo .num{font-size:30px;font-weight:800;color:var(--pink);line-height:1;white-space:nowrap}
+.hinfo .num small{display:block;font-size:11px;font-weight:400;color:var(--sub);margin-top:4px;white-space:normal}
+.btn.sm{font-size:15px;padding:8px 8px;min-height:44px;width:100%;margin-top:4px}
+.jump{animation:jump .55s}
+@keyframes jump{0%,100%{transform:translateY(0)}30%{transform:translateY(-14px)}55%{transform:translateY(0)}75%{transform:translateY(-5px)}}
+.shoptop{display:flex;gap:12px;align-items:stretch;position:sticky;top:calc(92px + env(safe-area-inset-top));z-index:3;background:var(--bg);padding-bottom:10px}
+.sinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;justify-content:center;font-size:16px}
+.sinfo .pr{font-size:17px;font-weight:700;display:flex;align-items:center;gap:5px}
+.pr.g{color:var(--gold)} .pr.ok{color:var(--ok)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:7px 12px;font-size:14px;white-space:nowrap}
+.chips button small{display:block;font-size:10px;color:var(--sub)}
+.chips button.on{background:var(--acc2);border-color:transparent;font-weight:700}
+.chips button.on small{color:var(--ink)}
+.sgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.it{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:6px 4px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
+.it.on{border-color:var(--acc);box-shadow:0 0 0 2px rgba(167,139,250,.3)}
+.tb{display:block;width:100%;aspect-ratio:1;border-radius:10px;background:#3a2a52;image-rendering:pixelated;image-rendering:crisp-edges}
+.tb.none{display:flex;align-items:center;justify-content:center;font-size:30px;color:var(--sub)}
+.tb.sw{border:3px solid #3a2a52}
+.it .nm{font-size:12px;line-height:1.25;min-height:30px;display:flex;align-items:center;text-align:center}
+.it .pr{font-size:12px;display:flex;align-items:center;gap:3px;color:var(--sub)}
+.it .pr.g{color:var(--gold);font-weight:700} .it .pr.ok{color:var(--ok)}
+.it .coin{width:13px;height:13px;border-width:1px}
+.prow{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+.prow .pg{color:var(--gold);font-weight:700;white-space:nowrap}
+.pmsg{font-size:19px;background:var(--bg2);border-radius:12px;padding:12px;margin:8px 0}
+@media (prefers-reduced-motion:reduce){.jump{animation:none}}
+@media (max-width:359px){.av{width:166px;height:166px}.avbox{width:168px;height:168px}}

@@ -1,0 +1,71 @@
+m2	hair_long	A hairstyle: long straight lavender (light purple) hair down to the waist with straight blunt bangs just above the eyes; the long hair falls behind the shoulders and behind the arms. No hair accessories.
+m2	hair_bob	A hairstyle: a short chin-length lavender (light purple) bob with soft see-through bangs, the ends curling slightly inward toward the chin. No hair accessories.
+m2	hair_pony	A hairstyle: a high lavender (light purple) ponytail tied with a lavender scrunchie, the long tail hanging down to the right side of the image, with side-swept bangs and two face-framing strands. No other accessories.
+m2	hair_buns	A hairstyle: lavender (light purple) hair in two round space buns on top of the head, left and right, with wispy bangs and two short loose strands in front of the ears. No hair accessories.
+m2	hair_braids	A hairstyle: lavender (light purple) hair with a middle part and soft bangs, in two long braids that hang down in front of the shoulders to chest level, each tied at the end with a lavender band. No other accessories.
+m2	hair_wavy	A hairstyle: voluminous shoulder-length wavy lavender (light purple) hair with curtain bangs parted in the middle. No hair accessories.
+m2	face_wink	A playful wink: the eye on the right side of the image is closed, drawn as one upward-curved dark lash line; the other eye is unchanged; the mouth is a small open smile.
+m2	face_happy	A very happy face: both eyes closed, drawn as upward-curved arcs like ^ ^, and a wide open smiling mouth; blush slightly stronger.
+m2	face_pout	A pouting face: both eyes look to the side, eyebrows slightly angled, cheeks a little puffed, and a tiny pouty mouth.
+m2	face_star	An amazed face: both eyes wide open with big star-shaped white highlights, and a small round open mouth.
+m2	face_cool	A cool face: half-lidded relaxed eyes and a small one-sided smirk.
+m2	top_tee	A white short-sleeved T-shirt with lilac trim on the collar and sleeve ends and a small pink heart on the chest. It covers the tank top completely and its hem overlaps the top of the shorts. The lower part of the shorts and the legs stay unchanged.
+m2	top_hoodie	A cozy oversized purple hoodie: long sleeves down to the wrists, front kangaroo pocket, small yellow star on the chest, white drawstrings, the hood resting behind the neck. It covers the tank top completely and its hem ends at the hips. The white shorts below the hem and the legs stay exactly unchanged.
+m2	top_uniform	A Korean high-school uniform top: a navy blazer with a small gold emblem without letters, a white shirt collar and a red-and-navy striped ribbon tie; long sleeves to the wrists; hem at the hips. It covers the tank top completely. The white shorts below the hem and the legs stay exactly unchanged.
+m2	top_varsity	A black-and-purple varsity baseball jacket worn closed: black body, purple sleeves, white striped cuffs, collar and hem, and a small yellow crescent-moon patch on the chest. It covers the tank top completely; hem at the hips. The white shorts below the hem and the legs stay exactly unchanged.
+m2	top_moon	A black oversized short-sleeved T-shirt with a yellow crescent moon and two tiny stars printed on the chest, sleeves reaching the elbows, hem at the hips. It covers the tank top completely. The white shorts below the hem and the legs stay exactly unchanged.
+m2	top_knit	A sky-blue chunky cable-knit sweater with a band of small white hearts across the chest, long sleeves that cover half of the hands, hem at the hips. It covers the tank top completely. The white shorts below the hem and the legs stay exactly unchanged.
+m2	top_stripe	A long-sleeved top with black and lilac horizontal stripes and a black round collar, sleeves to the wrists, hem at the hips. It covers the tank top completely. The white shorts below the hem and the legs stay exactly unchanged.
+m2	top_cardigan	A soft lavender cardigan buttoned up over a white collared blouse with a small black ribbon at the neck, long sleeves to the wrists, hem at the hips. It covers the tank top completely. The white shorts below the hem and the legs stay exactly unchanged.
+m2	top_goth	A gothic-lolita style one-piece dress: black bodice with a purple lace-up ribbon, white lace collar, short puffed sleeves, and a flared knee-length black skirt with a purple ruffle hem. It covers the tank top and the shorts completely. The legs below the knees stay unchanged.
+m2	top_hanbok	A Korean hanbok: a short pink jeogori jacket with a white collar band, lilac long sleeves and a long purple ribbon tie on the chest, and a high-waisted full-length deep-purple chima skirt that flares out and reaches the ankles, with a thin gold flower border at the hem. It covers the tank top, the shorts and the legs down to the ankles. The feet stay visible and unchanged.
+m2	top_padding	A black Korean-style long padded puffer coat zipped up, reaching just below the knees, with horizontal quilting lines and a fur-trimmed hood resting behind the neck; long sleeves to the wrists. It covers the tank top and the shorts completely. The lower legs stay unchanged.
+m2	bottom_jeans	Light-blue straight-leg jeans reaching the ankles, with the cuffs rolled up once. They cover the shorts completely. The tank top above the waist and the feet stay unchanged.
+m2	bottom_uniform	A navy-and-gray checked pleated school uniform skirt ending just above the knees. It covers the shorts completely. The tank top and the legs below the skirt stay unchanged.
+m2	bottom_shorts	Black denim shorts, slightly longer and wider than the white shorts so that they cover them completely, with a small silver chain hanging from a belt loop on the right side of the image. The tank top and the legs stay unchanged.
+m2	bottom_cargo	Black wide-leg cargo pants with side pockets and purple straps, reaching the ankles. They cover the shorts completely. The tank top above the waist and the feet stay unchanged.
+m2	bottom_tutu	A black tulle tutu skirt with a layer of purple tulle underneath and a few tiny silver stars, ending above the knees. It covers the shorts completely. The tank top and the legs below the skirt stay unchanged.
+m2	bottom_sweat	Light-gray wide jogger sweatpants with a white drawstring, gathered at the ankles. They cover the shorts completely. The tank top above the waist and the feet stay unchanged.
+m2	shoes_sneakers	White low-top sneakers with lilac soles and lilac laces, worn with short white ankle socks, on both feet. The legs above the socks stay unchanged.
+m2	shoes_mary	Black Mary Jane shoes with a strap and a small silver heart buckle, worn with white knee-high socks that have a tiny black bow at the top, on both feet. The legs above the socks stay unchanged.
+m2	shoes_hightop	Purple high-top canvas sneakers with white toe caps, white soles and white laces, on both feet. The legs above the shoes stay unchanged.
+m2	shoes_slipper	Fluffy white bunny slippers with little upright ears and pink noses, on both feet. The legs above the slippers stay unchanged.
+m2	shoes_loafer	Brown penny loafers worn with white crew socks, on both feet. The legs above the socks stay unchanged.
+m2	shoes_kkotsin	Traditional Korean flower shoes: pink silk shoes with slightly upturned toes and small embroidered flowers, worn with white socks, on both feet. The legs above the socks stay unchanged.
+m2	acc_glasses	Round thin-framed glasses with dark violet frames on the face, in front of the eyes, the lenses clear so the eyes stay fully visible.
+m2	acc_sunglass	Heart-shaped sunglasses with pink frames and dark purple lenses with a small white shine, on the face in front of the eyes.
+m2	acc_choker	A black choker necklace with a small silver heart pendant, around the neck.
+m2	acc_sticker	Two tiny face stickers on the cheek on the right side of the image, just under the eye: a tiny yellow star and a tiny pink heart.
+m2	acc_bag	A small black crossbody bag: a purple strap runs diagonally across the chest from the shoulder on the left side of the image to the hip on the right side of the image, and the small black bag with a tiny yellow star charm rests at that hip.
+m2	acc_scarf	A chunky lilac knitted scarf wrapped around the neck, with one fringed end hanging down the front of the chest.
+m2	acc_headphone	Black wireless headphones with purple ear cups worn around the neck, resting on the shoulders.
+m2	back_bat	A pair of dark-purple bat wings spreading out from behind the back on both sides at shoulder-blade height. The wings are behind the body and the arms, so only the parts sticking out beside the body are visible.
+m2	back_angel	A pair of fluffy white angel wings with pale pink feather tips spreading out from behind the back on both sides at shoulder-blade height. The wings are behind the body and the arms, so only the parts sticking out beside the body are visible.
+m2	back_tail	A black cat tail coming from behind the hip and curling upward on the right side of the image, with a small pink ribbon tied near the tip. The tail is behind the body.
+m2	hand_boba	A cup of bubble milk tea with a pink lid and a purple straw, held in the hand on the right side of the image. The arm and hand keep the same position; the cup is simply held in that hand.
+m2	hand_tteok	A paper cup of Korean tteokbokki, red-sauce rice cakes with a wooden pick, held in the hand on the right side of the image. The arm and hand keep the same position; the cup is simply held in that hand.
+m2	hand_stick	A concert light stick, a clear globe with a glowing purple star inside on a white handle, held in the hand on the right side of the image. The arm and hand keep the same position.
+m2	hand_balloon	A pink heart-shaped balloon floating beside the head on the right side of the image, its thin white string held in the hand on the right side of the image. The arm and hand keep the same position.
+m2	hand_cone	A soft-serve ice cream cone with a purple-and-white swirl, held in the hand on the right side of the image. The arm and hand keep the same position.
+m2	hand_milk	A small squat jar-shaped bottle of bright banana-yellow milk with a dark outline with a green foil lid and a thin straw, without any label text, held in the hand on the right side of the image. The arm and hand keep the same position.
+m2	pet_cat	A small cute black cat with yellow eyes and a pink bow, sitting on the ground at the lower right of the image beside the character's feet, not touching the character.
+m2	pet_bunny	A small cute white lop-eared bunny with a purple ribbon around its neck, sitting on the ground at the lower right of the image beside the character's feet, not touching the character.
+m2	pet_puppy	A small cute white Korean Jindo puppy with pointed ears, a curled tail and a purple bandana, sitting on the ground at the lower right of the image beside the character's feet, not touching the character.
+m2	pet_ghost	A tiny cute round white ghost with blushing cheeks and a small purple bow, floating just above the ground at the lower right of the image beside the character's legs, not touching the character.
+m2	pet_bat	A small chubby purple bat with tiny spread wings and big round eyes, hovering at knee height at the lower right of the image beside the character's legs, not touching the character.
+m2	pet_tiger	A cute baby tiger cub, orange with black stripes and a white belly, sitting on the ground at the lower right of the image beside the character's feet, not touching the character.
+hair_long	hat_ribbon	A big pink ribbon bow hair accessory sitting on top of the head, slightly toward the right side of the image, with a lighter pink knot.
+hair_long	hat_ears	A black cat-ear headband: two pointed black cat ears with pink inner ears standing on top of the head, left and right.
+hair_long	hat_beanie	A black knit beanie with a folded brim and a small yellow crescent-moon patch, pulled over the top of the head so the bangs still show below the brim.
+hair_long	hat_cap	A black baseball cap with a small purple star on the front, worn facing forward, the brim just above the bangs so the bangs still show.
+hair_long	hat_beret	A purple beret with a tiny stalk on top, tilted toward the right side of the image, sitting on the top of the head so the bangs still show.
+hair_long	hat_crown	A small golden princess tiara crown with purple gems, sitting on top of the head in the center.
+hair_long	hat_flower	A flower crown of pink and white cherry blossoms with small green leaves, resting around the top of the head.
+hair_long	hat_witch	A small black witch hat with a purple band and a gold star buckle, its pointed tip bent, sitting on top of the head tilted toward the right side of the image.
+-	bg_river	a riverside park in Seoul at night: a wide calm river reflecting city lights, a long bridge with a rainbow-lit fountain spraying from its side, a skyline with a tall needle-shaped tower on a distant hill, a grass lawn in front, deep purple-blue sky with stars.
+-	bg_school	the front yard of a Korean high school on a bright spring morning: a three-story school building with rows of windows and a clock without numbers, a gate with brick pillars, golden ginkgo trees, a paved yard, soft blue sky with pink clouds.
+-	bg_stage	a concert stage seen from the front: purple and pink spotlights crossing in haze, a glittering star backdrop, falling confetti, glowing dots of fan light sticks along the very bottom edge, shiny dark stage floor. No people.
+-	bg_snow	a traditional Korean hanok village alley on a winter evening: tiled curved roofs covered with snow, wooden doors, warm glowing paper lanterns, gently falling snow, purple dusk sky.
+m2	hair_twin	A hairstyle: lavender (light purple) twin tails - two long pigtails tied high on each side of the head with small round pink bobbles - plus soft parted bangs. The pigtails hang down at the sides, outside the arms, to waist level.
+m2	bottom_skirt	A purple plaid pleated mini skirt with pink check lines and a dark waistband. It covers the shorts completely and ends above the knees.
+m2	shoes_boots	Black chunky platform ankle boots with pink laces, worn with white ruffled ankle socks, on both feet.

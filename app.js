@@ -4,8 +4,7 @@
 
 /* ===== 설정 ===== */
 const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) || location.protocol === 'file:';
-const SHEET_LIVE = '';                       // 구글 Apps Script 웹 앱 주소. 배포한 뒤 채운다.
-const SHEET_URL = LOCAL ? '' : SHEET_LIVE;   // 로컬에서 시험할 때는 시트로 보내지 않는다.
+const SHEET_URL = LOCAL ? '' : SHEET_LIVE;   // 시트 주소(SHEET_LIVE)는 config.js에 있다. 로컬에서 시험할 때는 시트로 보내지 않는다.
 const CHECK = /(^|[?&])check(=|&|$)/.test(location.search);   // 어른 확인용: 기록하지 않는다.
 const KEY = 'hangul-quest.v1';
 const PACKS = 1;                             // words/1.json … words/<PACKS>.json
@@ -55,8 +54,10 @@ function norm(d) {
   d.ln = d.ln || { k: '', ids: [] };   // 가장 최근에 배운 새 단어(말하기에서 씀)
   d.set = Object.assign({ nw: 10, snd: true, tr: false }, d.set || {});
   d.bs = d.bs || {};          // 이미 축하한 보너스
-  d.pr = d.pr || [];          // 칭찬 골드(2차)
-  d.sp = d.sp || [];          // 쓴 골드(2차)
+  d.pr = d.pr || [];          // 받은 칭찬: {id, g 골드, m 한마디, f 보낸 사람, t 시각}
+  d.sp = d.sp || [];          // 상점에서 쓴 골드: {id 물건, g, t}
+  d.own = d.own || {};        // 산 물건(값이 0인 기본 물건은 적지 않는다)
+  d.eq = Object.assign({}, AV.START, d.eq || {});   // 지금 차림: 자리 → 물건
   d.syn = d.syn || {}; d.rq = d.rq || []; d.best = d.best || {};
   return d;
 }
@@ -283,7 +284,7 @@ function okBtn(t) { return '<div class="row"><button class="btn p g" id="dOk">' 
 function toast(m, ms) { const d = document.createElement('div'); d.className = 'tst'; d.textContent = m; document.body.appendChild(d); setTimeout(() => d.remove(), ms || 2700); }
 function goldDlg(title, g, sub) {
   celebrate(() => {
-    openDlg('<span class="coin big"></span><h2 style="color:var(--gold);margin-top:10px">' + title + '</h2><p style="font-size:22px;margin:4px 0"><b>+' + g + ' ' + T.gold + '</b></p><p class="sub">' + sub + '</p>' + okBtn('รับเลย!'), () => { $('dOk').onclick = closeDlg; });
+    openDlg(avHtml('dAv', 'jump') + '<h2 style="color:var(--gold);margin-top:4px"><span class="coin"></span> ' + title + '</h2><p style="font-size:22px;margin:4px 0"><b>+' + g + ' ' + T.gold + '</b></p><p class="sub">' + sub + '</p>' + okBtn('รับเลย!'), () => { $('dOk').onclick = closeDlg; avNow('dAv', 'face_happy'); });
     FX.coins(); FX.fanfare(); FX.confetti(140, ['#ffd166', '#fff3c4', '#ff6fb5', '#a78bfa']);
   });
 }
@@ -571,11 +572,11 @@ function stepDone(s) {
   FX.done(); sync(false);
   const nx = nextStep();
   if (!nx) {
-    stage.innerHTML = '<div class="card"><div class="emo">🏆</div><h2>' + T.allDone + '</h2><p class="sub">오늘 수업 끝!</p><div class="row"><button class="btn p g" id="go">' + T.toHome + '</button></div></div>';
-    FX.fanfare(); FX.confetti(160); $('go').onclick = exitAct; return;
+    stage.innerHTML = '<div class="card">' + avHtml('eAv', 'jump') + '<h2>🏆 ' + T.allDone + '</h2><p class="sub">오늘 수업 끝!</p><div class="row"><button class="btn p g" id="go">' + T.toHome + '</button></div></div>';
+    FX.fanfare(); FX.confetti(160); $('go').onclick = exitAct; avNow('eAv', 'face_star'); return;
   }
-  stage.innerHTML = '<div class="card"><div class="emo">🎉</div><h2>' + T.stepDone + '</h2><p class="sub">' + STEP[s][1] + ' ✔</p><p>' + T.nextIs + ' ' + STEP[nx][0] + ' <b>' + STEP[nx][1] + '</b></p><div class="row"><button class="btn p g" id="go">' + T.cont + '</button></div><button class="link" id="hm">' + T.toHome + '</button></div>';
-  $('go').onclick = startCourse; $('hm').onclick = exitAct;
+  stage.innerHTML = '<div class="card">' + avHtml('eAv', 'jump') + '<h2>' + T.stepDone + '</h2><p class="sub">' + STEP[s][1] + ' ✔</p><p>' + T.nextIs + ' ' + STEP[nx][0] + ' <b>' + STEP[nx][1] + '</b></p><div class="row"><button class="btn p g" id="go">' + T.cont + '</button></div><button class="link" id="hm">' + T.toHome + '</button></div>';
+  $('go').onclick = startCourse; $('hm').onclick = exitAct; avNow('eAv', 'face_happy');
 }
 
 /* ===== 자유 놀이 ===== */
@@ -623,7 +624,7 @@ function home() {
   if (!ORDER.length) { stage.innerHTML = '<div class="card"><p>กำลังโหลด…</p></div>'; return; }
   const d = day(), st = steps(), nx = nextStep(), ln = learnedN(), left = dayNum(GOAL_DATE) - todayN(), due = dueIds().length, nw = newIds(G.set.nw).length;
   const info = { h: G.hg < HG.length ? 'บทที่ ' + (G.hg + 1) + ' · ' + HG[G.hg].th : 'จบแล้ว', r: due + ' ' + T.words, n: nw + ' ' + T.words, s: 'คำ + ประโยค' };
-  let h = '<div class="panel dday"><div class="num">' + (left > 0 ? 'D-' + left : 'D-DAY') + '<small>ถึงวันไปเกาหลี 🇰🇷</small></div><div style="flex:1"><div class="sub" style="margin:0">คำที่เรียนแล้ว <b style="color:var(--ink)">' + ln + '</b> / ' + GOAL_WORDS.toLocaleString() + '</div><div class="pbar"><i style="width:' + Math.min(ln / GOAL_WORDS, 1) * 100 + '%"></i></div></div></div>';
+  let h = '<div class="hero"><button class="avbox" id="hAv" aria-label="อวาตาร์">' + avHtml('homeAv') + '</button><div class="hinfo"><div class="num">' + (left > 0 ? 'D-' + left : 'D-DAY') + '<small>ถึงวันไปเกาหลี 🇰🇷</small></div><div class="sub">คำที่เรียนแล้ว<br><b style="color:var(--ink);font-size:18px">' + ln + '</b> / ' + GOAL_WORDS.toLocaleString() + '</div><div class="pbar"><i style="width:' + Math.min(ln / GOAL_WORDS, 1) * 100 + '%"></i></div><button class="btn sm" id="hShop">🛍️ แต่งตัว<small>꾸미기</small></button></div></div>';
   h += '<div class="panel"><b>บทเรียนวันนี้</b> <span class="ko">오늘의 수업</span><div class="steps">';
   st.forEach(s => { h += '<div class="step' + (d.c[s] ? ' done' : s === nx ? ' now' : '') + '"><span class="e">' + STEP[s][0] + '</span><span class="t">' + STEP[s][1] + ' <span class="ko">' + STEP[s][2] + '</span><small>' + info[s] + '</small></span><span class="c">' + (d.c[s] ? '✔' : '○') + '</span></div>'; });
   h += '</div>' + (nx ? '<button class="btn p big" id="go">' + (Object.keys(d.c).length ? T.cont : 'เริ่มเรียนวันนี้') + '<small>오늘 시작</small></button>' : '<p class="sub" style="text-align:center">' + T.allDone + ' 🎉</p>') + '</div>';
@@ -635,11 +636,84 @@ function home() {
       : '<button class="tile" id="fHr"><span class="e">🔤</span>ทบทวนฮันกึล<small>한글 복습</small></button>')
     + '</div>';
   stage.innerHTML = h;
+  AV.draw($('homeAv'), G.eq); $('hShop').onclick = () => setTab('Shop');
+  $('hAv').onclick = () => { const c = $('homeAv'); c.classList.remove('jump'); void c.offsetWidth; c.classList.add('jump'); AV.draw(c, G.eq, { face: 'face_happy' }); setTimeout(() => { if (c.isConnected) AV.draw(c, G.eq); }, 900); };
   if (nx) $('go').onclick = startCourse;
   $('fMatch').onclick = () => freePlay(playMatch); $('fCombo').onclick = () => freePlay(playCombo);
   $('fMore').onclick = () => freePlay(done => stepNew(done, 5));
   if ($('fHg')) $('fHg').onclick = () => freePlay(done => hangulLesson(G.hg, () => { G.hg++; save(); done(); }));
   if ($('fHr')) $('fHr').onclick = () => freePlay(hangulReview);
+}
+
+/* ===== 아바타와 상점 ===== */
+function avHtml(id, cls) { return '<canvas class="av' + (cls ? ' ' + cls : '') + '" id="' + id + '" width="221" height="221"></canvas>'; }
+function avNow(id, face) { const c = $(id); if (c) AV.draw(c, G.eq, { face, bg: false }); }
+function needOf(id) { const x = AV.I[id][4]; return x && x.need; }
+function owned(id) { const it = AV.I[id]; return !!it && (!!G.own[id] || (!it[3] && !needOf(id))); }
+function needVal(n) { return n[0] === 'words' ? learnedN() : n[0] === 'hg' ? G.hg : streakNow(); }
+function needTxt(n) { return { words: 'เรียนครบ ' + n[1] + ' คำ', hg: 'เรียนฮันกึลจบทุกบท', streak: 'เช็กชื่อ ' + n[1] + ' วันติดต่อกัน' }[n[0]]; }
+let shopSlot = 'hair', tryId = null;   // tryId: 아직 안 산 물건을 입어 보는 중
+function renderShop() {
+  const s = shopSlot, old = document.querySelector('#tShop .chips'), sl = old ? old.scrollLeft : 0;
+  const eq = Object.assign({}, G.eq); if (tryId) eq[AV.I[tryId][0]] = tryId;
+  let h = '<div class="shoptop"><div class="avbox">' + avHtml('sAv') + '</div><div class="sinfo" id="sInfo"></div></div><div class="chips">'
+    + AV.SLOTS.map(a => '<button data-s="' + a[0] + '" class="' + (a[0] === s ? 'on' : '') + '">' + a[1] + '<small>' + a[2] + '</small></button>').join('') + '</div><div class="sgrid">';
+  if (AV.OPT[s]) h += '<button class="it' + (!eq[s] ? ' on' : '') + '" data-id=""><span class="tb none">✕</span><span class="nm">ไม่ใส่</span><span class="pr">없음</span></button>';
+  Object.keys(AV.I).filter(id => AV.I[id][0] === s).forEach(id => {
+    const it = AV.I[id], n = needOf(id), own = owned(id);
+    const pr = eq[s] === id && own ? '<span class="pr ok">✔ ใส่อยู่</span>' : own ? '<span class="pr">มีแล้ว</span>' : n ? '<span class="pr">' + (needVal(n) >= n[1] ? '🎁 รับฟรี' : '🔒') + '</span>' : '<span class="pr g"><span class="coin"></span>' + it[3] + '</span>';
+    h += '<button class="it' + (eq[s] === id ? ' on' : '') + '" data-id="' + id + '">' + (s === 'hc' ? '<span class="tb sw" style="background:' + AV.swatch(id) + '"></span>' : '<canvas class="tb" data-th="' + id + '"></canvas>') + '<span class="nm">' + it[1] + '</span>' + pr + '</button>';
+  });
+  $('tShop').innerHTML = h + '</div>';
+  document.querySelector('#tShop .chips').scrollLeft = sl;
+  AV.draw($('sAv'), eq);
+  document.querySelectorAll('#tShop [data-th]').forEach(c => AV.thumb(c, c.dataset.th));
+  document.querySelectorAll('#tShop .chips button').forEach(b => b.onclick = () => { shopSlot = b.dataset.s; tryId = null; renderShop(); });
+  document.querySelectorAll('#tShop .it').forEach(b => b.onclick = () => {
+    const id = b.dataset.id;
+    if (!id) { delete G.eq[s]; tryId = null; save(); }
+    else if (owned(id)) { G.eq[s] = id; tryId = null; save(); }
+    else tryId = id;
+    renderShop();
+  });
+  // 고른 물건의 이름과 사기 단추
+  const cur = tryId || eq[s], inf = $('sInfo');
+  if (!cur) { inf.innerHTML = '<div class="sub">' + AV.SLOTS.find(a => a[0] === s)[1] + '</div><b>ไม่ใส่</b>'; return; }
+  const it = AV.I[cur], n = needOf(cur), g = goldNow();
+  let a = '<div class="sub">' + AV.SLOTS.find(x => x[0] === s)[1] + '</div><b>' + it[1] + '</b><div class="ko">' + it[2] + '</div>';
+  if (owned(cur)) a += '<div class="pr ok">✔ ใส่อยู่</div>';
+  else if (n) a += needVal(n) >= n[1] ? '<button class="btn p sm" id="sBuy">🎁 รับฟรี</button>' : '<div class="sub">🔒 ' + needTxt(n) + '<br><b>' + Math.min(needVal(n), n[1]) + ' / ' + n[1] + '</b></div>';
+  else a += '<div class="pr g"><span class="coin"></span>' + it[3] + '</div>' + (g >= it[3] ? '<button class="btn p sm" id="sBuy">ซื้อเลย</button>' : '<div class="sub">ขาดอีก ' + (it[3] - g) + ' ' + T.gold + '</div>');
+  inf.innerHTML = a;
+  if ($('sBuy')) $('sBuy').onclick = () => buy(cur);
+}
+function buy(id) {
+  const it = AV.I[id], p = needOf(id) ? 0 : it[3];
+  if (owned(id) || goldNow() < p) return;
+  if (p) G.sp.push({ id, g: p, t: Date.now() });
+  G.own[id] = 1; G.eq[it[0]] = id; tryId = null; save(); sync(true); hud(); renderShop();
+  FX.coins(); FX.confetti(90); FX.float(it[1] + ' ✔', 'gold');
+  const c = $('sAv'); c.classList.add('jump');
+}
+/* 칭찬 골드: 어른이 praise.html에서 보낸 칭찬을 시트에서 받아 온다. */
+let prT = 0;
+function checkPraise() {
+  if (!SHEET_URL || !G.nick || CHECK || Date.now() - prT < 300000) return;
+  prT = Date.now();
+  fetch(SHEET_URL + '?praise=1&dev=' + encodeURIComponent(G.dev)).then(r => r.json()).then(o => {
+    if (!o.ok) return;
+    const have = {}; G.pr.forEach(x => have[x.id] = 1);
+    (o.rows || []).forEach(x => {
+      const g = Math.min(Math.floor(+x.g) || 0, 300); if (have[x.id] || g <= 0) return;
+      const pr = { id: x.id, g, m: String(x.m || '').slice(0, 200), f: String(x.f || '').slice(0, 20), t: x.t };
+      G.pr.push(pr);
+      celebrate(() => {
+        openDlg(avHtml('dAv', 'jump') + '<h2>💌 ' + esc(pr.f) + '</h2><p class="pmsg">' + esc(pr.m) + '</p><p style="font-size:22px;margin:4px 0;color:var(--gold)"><b>+' + g + ' ' + T.gold + '</b></p>' + okBtn('ขอบคุณ! 고마워요'), () => { $('dOk').onclick = closeDlg; avNow('dAv', 'face_star'); });
+        FX.coins(); FX.fanfare(); FX.confetti(140, ['#ffd166', '#fff3c4', '#ff6fb5', '#a78bfa']);
+      });
+    });
+    save(); hud();
+  }).catch(() => { });
 }
 
 /* ===== 달력 ===== */
@@ -669,11 +743,12 @@ function renderMe() {
   const seg = (id, vals, cur, lab) => '<div class="seg" id="' + id + '">' + vals.map((v, i) => '<button data-v="' + v + '" class="' + (v === cur ? 'on' : '') + '">' + (lab ? lab[i] : v) + '</button>').join('') + '</div>';
   $('tMe').innerHTML = '<div class="panel" style="text-align:center"><h2>' + esc(G.nick) + '</h2><button class="btn" id="meNick" style="min-height:0;padding:6px 14px;font-size:14px">เปลี่ยนชื่อเล่น</button></div>'
     + '<div class="stats">' + stat('เวลาเรียนทั้งหมด', fmtT(totSec())) + stat('เช็กชื่อต่อเนื่อง', '🔥 ' + streakNow() + ' วัน') + stat('วันที่เช็กชื่อ', attDays() + ' วัน') + stat('คำที่เรียนแล้ว', learnedN() + ' ' + T.words) + stat('คำที่จำแม่น 🌳', strongN() + ' ' + T.words) + stat('ฝึกพูดไปแล้ว', spokenN() + ' ครั้ง') + '</div>'
-    + '<div class="panel"><div class="hrow"><span class="coin" style="width:44px;height:44px"></span><div style="flex:1"><div class="sub" style="margin:0">โกลด์ของฉัน</div><div style="font-size:28px;font-weight:800;color:var(--gold)">' + goldNow() + '</div></div></div><p class="sub">🛍️ ร้านค้าแต่งตัวอวาตาร์กำลังจะเปิดเร็วๆ นี้ เก็บโกลด์ไว้ก่อนนะ <span class="ko">상점 곧 열림</span></p></div>'
+    + '<div class="panel"><div class="hrow"><span class="coin" style="width:44px;height:44px"></span><div style="flex:1"><div class="sub" style="margin:0">โกลด์ของฉัน</div><div style="font-size:28px;font-weight:800;color:var(--gold)">' + goldNow() + '</div></div></div><div class="row"><button class="btn g" id="meShop">🛍️ ไปร้านแต่งตัว <span class="ko">상점</span></button></div></div>'
+    + (G.pr.length ? '<div class="panel"><b>💌 คำชมที่ได้รับ</b> <span class="ko">받은 칭찬</span>' + G.pr.slice(-8).reverse().map(x => '<div class="prow"><div><b>' + esc(x.f) + '</b><br>' + esc(x.m) + '</div><span class="pg">+' + x.g + '</span></div>').join('') + '</div>' : '')
     + '<div class="panel"><b>ตั้งค่า</b><div class="setrow" style="margin-top:8px"><span>คำใหม่ต่อวัน</span>' + seg('sNw', [10, 15, 20], G.set.nw) + '</div><div class="setrow"><span>แสดงคำอ่านไทยทุกคำ</span>' + seg('sTr', [true, false], G.set.tr, ['เปิด', 'ปิด']) + '</div><div class="setrow"><span>เสียงเอฟเฟกต์</span>' + seg('sSnd', [true, false], G.set.snd, ['เปิด', 'ปิด']) + '</div></div>'
     + (SHEET_URL || !canSave ? '<div class="panel" style="text-align:center"><div class="sub">รหัสกู้คืน <span class="ko">복구 코드</span></div><div class="code">' + G.dev + '</div><p class="hint">' + (canSave ? 'จดรหัสนี้ไว้ ถ้าข้อมูลในเครื่องหาย ใช้รหัสนี้กู้คืนได้' : '⚠ เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้ ถ้าเป็นโหมดส่วนตัวให้เปิดแบบปกติ') + (G.lastSync ? '<br>ส่งข้อมูลล่าสุด ' + new Date(G.lastSync).toLocaleString('th-TH') : '') + '</p></div>' : '')
     + '<p class="hint" style="text-align:center">คำศัพท์และคำแปลจาก 국립국어원 한국어기초사전 (krdict.korean.go.kr) · CC BY-SA 2.0 KR</p>';
-  $('meNick').onclick = () => nickDlg(false);
+  $('meNick').onclick = () => nickDlg(false); $('meShop').onclick = () => setTab('Shop');
   const bindSeg = (id, fn) => $(id).querySelectorAll('button').forEach(b => b.onclick = () => { fn(b.dataset.v); save(); renderMe(); });
   bindSeg('sNw', v => G.set.nw = +v); bindSeg('sTr', v => G.set.tr = v === 'true'); bindSeg('sSnd', v => { G.set.snd = v === 'true'; $('sndBtn').textContent = G.set.snd ? '🔊' : '🔇'; });
 }
@@ -712,9 +787,9 @@ function welcome() {
 
 /* ===== 탭 ===== */
 function setTab(t) {
-  tab = t; ['Learn', 'Cal', 'Me'].forEach(x => $('t' + x).hidden = x !== t);
+  tab = t; tryId = null; ['Learn', 'Shop', 'Cal', 'Me'].forEach(x => $('t' + x).hidden = x !== t);
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
-  if (t === 'Cal') renderCal(); if (t === 'Me') renderMe(); if (t === 'Learn' && !inAct) home();
+  if (t === 'Cal') renderCal(); if (t === 'Me') renderMe(); if (t === 'Shop') renderShop(); if (t === 'Learn' && !inAct) home();
   window.scrollTo(0, 0);
 }
 
@@ -738,9 +813,9 @@ $('sndBtn').textContent = G.set.snd ? '🔊' : '🔇';
 $('sndBtn').onclick = () => { G.set.snd = !G.set.snd; save(); $('sndBtn').textContent = G.set.snd ? '🔊' : '🔇'; };
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b && !b.classList.contains('opt')) FX.tap(); }, true);
 ['pointerdown', 'keydown', 'input', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { lastAct = Date.now(); }, { capture: true, passive: true }));
-document.addEventListener('visibilitychange', () => { lastTick = Date.now(); if (document.visibilityState === 'hidden') { save(); sync(true); } });
+document.addEventListener('visibilitychange', () => { lastTick = Date.now(); if (document.visibilityState === 'hidden') { save(); sync(true); } else checkPraise(); });
 window.addEventListener('pagehide', () => { save(); sync(true); });
 if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-setInterval(tick, 1000); setInterval(() => { save(); sync(false); }, 15000);
+setInterval(tick, 1000); setInterval(() => { save(); sync(false); checkPraise(); }, 15000);
 loadWords().then(() => { if (!inAct) home(); }).catch(() => { stage.innerHTML = '<div class="card"><p>โหลดคำศัพท์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วเปิดใหม่อีกครั้ง</p></div>'; });
-if (CHECK) toast('โหมดตรวจสอบ: ไม่บันทึกข้อมูล'); else if (!G.nick) welcome(); else sync(true);
+if (CHECK) toast('โหมดตรวจสอบ: ไม่บันทึกข้อมูล'); else if (!G.nick) welcome(); else { sync(true); checkPraise(); }
