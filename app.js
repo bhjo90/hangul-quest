@@ -349,7 +349,7 @@ function hud() {
 /* ===== 활동 공통 ===== */
 function actHead(done, total) { return '<div class="ah"><button class="ib" id="ax" aria-label="ออก">✕</button><div class="bar"><i style="width:' + (total ? done / total * 100 : 0) + '%"></i></div><span class="cnt">' + done + ' / ' + total + '</span></div>'; }
 function enterAct() { inAct = true; document.body.classList.add('act'); lastAct = Date.now(); window.scrollTo(0, 0); }
-function exitAct() { inAct = false; document.body.classList.remove('act'); stopSay(); releaseMic(); stopSR(); save(); sync(false); home(); }
+function exitAct() { inAct = false; document.body.classList.remove('act'); stopSay(); releaseMic(); stopSR(); applyPendingHistory(); save(); sync(false); home(); }
 function bindCommon() {
   const b = $('ax'); if (b) b.onclick = exitAct;
   const t = $('trb'); if (t) t.onclick = () => { G.set.tr = !G.set.tr; save(); document.querySelectorAll('.hw').forEach(e => e.classList.toggle('all', G.set.tr)); };
@@ -846,13 +846,27 @@ function buy(id) {
   FX.coins(); FX.confetti(90); FX.float(it[1] + ' ✔', 'gold');
   const c = $('sAv'); c.classList.add('jump');
 }
-/* 칭찬 골드: 어른이 praise.html에서 보낸 칭찬을 시트에서 받아 온다. */
+/* 수업 중에 한글 진도가 바뀌면 과를 건너뛸 수 있으므로 수업이 끝날 때까지 기다린다. */
+let pendingHistory = null;
+function applyPendingHistory() {
+  if (!pendingHistory || inAct) return;
+  const h = pendingHistory; pendingHistory = null;
+  if (!mergeStudyHistory(G, h)) return;
+  for (const k in G.syn) if (k >= h.since) delete G.syn[k];
+  save(); hud(); sync(true);
+  if (tab !== 'Learn' || ORDER.length) setTab(tab);
+  loadWords().then(() => { if (!inAct && tab === 'Learn') home(); }).catch(() => {});
+  toast('รวมข้อมูลการเรียนและโกลด์จากเครื่องเดิมแล้ว', 5000);
+}
+
+/* 칭찬 골드와 이 기기에 지정된 이전 기록을 함께 받아 온다. */
 let prT = 0;
 function checkPraise() {
   if (!SHEET_URL || !G.nick || CHECK || Date.now() - prT < 300000) return;
   prT = Date.now();
-  fetch(SHEET_URL + '?praise=1&dev=' + encodeURIComponent(G.dev)).then(r => r.json()).then(o => {
-    if (!o.ok) return;
+  const dev = G.dev;
+  fetch(SHEET_URL + '?praise=1&history=1&dev=' + encodeURIComponent(dev), { cache: 'no-store' }).then(r => r.json()).then(o => {
+    if (!o.ok || G.dev !== dev) return;
     const have = {}; G.pr.forEach(x => have[x.id] = 1);
     (o.rows || []).forEach(x => {
       const g = Math.min(Math.floor(+x.g) || 0, 300); if (have[x.id] || g <= 0) return;
@@ -864,6 +878,7 @@ function checkPraise() {
       });
     });
     (o.paid || []).forEach(n => { G.gtPaid[n] = 1; });
+    if (o.history && o.history.id !== G.historyId) { pendingHistory = o.history; applyPendingHistory(); }
     save(); hud();
   }).catch(() => { });
 }
@@ -967,7 +982,11 @@ function sync(force) {
   const rows = [], sig = {};
   for (const k in G.days) { const d = G.days[k]; sig[k] = [Math.floor(d.s / 60), d.nw, d.rv, d.sp].join('|'); if (G.syn[k] !== sig[k] && (d.s >= 60 || d.rv || d.nw)) rows.push({ date: k, min: Math.floor(d.s / 60), att: att(k), gold: dayGold(k), nw: d.nw, rv: d.rv, ok: d.ok, sp: d.sp }); }
   rows.sort((a, b) => a.date < b.date ? -1 : 1);
-  if (rows.length) post(JSON.stringify({ type: 'day', dev: G.dev, nick: G.nick, phoneTime: t, rows: rows.slice(-14), tot: { gold: goldNow(), learned: learnedN(), strong: strongN(), hg: G.hg, streak: streakNow() } }), () => { rows.forEach(x => G.syn[x.date] = sig[x.date]); G.lastSync = t; save(); });
+  const historyId = G.historyId;
+  if (rows.length) post(JSON.stringify({ type: 'day', dev: G.dev, nick: G.nick, historyId, phoneTime: t, rows: rows.slice(-14), tot: { gold: goldNow(), learned: learnedN(), strong: strongN(), hg: G.hg, streak: streakNow() } }), () => {
+    if (G.historyId !== historyId) return;
+    rows.slice(-14).forEach(x => G.syn[x.date] = sig[x.date]); G.lastSync = t; save();
+  });
   if (force || t - (G.lastBk || 0) > 300000) post(JSON.stringify({ type: 'backup', dev: G.dev, nick: G.nick, phoneTime: t, data: JSON.stringify(G) }), () => { G.lastBk = t; });
 }
 

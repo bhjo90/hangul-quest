@@ -31,6 +31,19 @@ var WK_HEAD = ['주 시작일(일요일)', '닉네임', '공부 시간(분)', '�
 var GOLD_OK = [50, 100, 200, 300];
 var GATE_OK = [100, 300, 600, 900, 1200, 1500];
 
+// 백업 E열은 시트 편집자만 준비하는 이전 기록이다. 폰의 백업 요청은 A:D만 쓴다.
+function studyHistory(ss, dev) {
+  var sh = ss.getSheetByName('백업');
+  if (!sh || sh.getLastColumn() < 5 || sh.getLastRow() < 2) return null;
+  var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues();
+  var i = ids.findIndex(function (r) { return r[0] === dev; });
+  if (i < 0) return null;
+  var raw = sh.getRange(i + 2, 5).getValue();
+  if (!raw) return null;
+  var h = JSON.parse(raw);
+  return h.target === dev && h.id ? h : null;
+}
+
 function doPost(e) {
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -40,6 +53,8 @@ function doPost(e) {
     var now = new Date();
     if (d.type === 'who' || d.type === 'praise' || d.type === 'gates' || d.type === 'paid') return json(praise(ss, d, now));
     if (d.type === 'day') {
+      var pending = studyHistory(ss, d.dev);
+      if (pending && d.historyId !== pending.id) return json({ ok: false, error: 'history' });
       var sh = tab(ss, '일별', DAY_HEAD);
       var phone = new Date(d.phoneTime);
       var drift = Math.round((now - phone) / 60000);
@@ -65,6 +80,15 @@ function doPost(e) {
     } else if (d.type === 'backup') {
       var bs = tab(ss, '백업', BK_HEAD);
       var devs = bs.getLastRow() > 1 ? bs.getRange(2, 1, bs.getLastRow() - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
+      var history = studyHistory(ss, d.dev);
+      if (history) {
+        var state = JSON.parse(d.data);
+        if (state.dev !== d.dev) return json({ ok: false, error: 'device' });
+        if (state.historyId !== history.id) {
+          if (!mergeStudyHistory(state, history)) return json({ ok: false, error: 'history' });
+          d.data = JSON.stringify(state);
+        }
+      }
       var brow = [d.dev, d.nick, now, d.data];
       var j = devs.indexOf(d.dev);
       if (j >= 0) bs.getRange(j + 2, 1, 1, 4).setValues([brow]); else bs.appendRow(brow);
@@ -134,6 +158,7 @@ function doGet(e) {
     var grs = gts && gts.getLastRow() > 1 ? gts.getRange(2, 1, gts.getLastRow() - 1, 7).getDisplayValues() : [];
     return json({
       ok: true,
+      history: e.parameter.history ? studyHistory(SpreadsheetApp.getActiveSpreadsheet(), dev) : null,
       paid: grs.filter(function (r) { return r[0] === String(dev) && r[6]; }).map(function (r) { return Number(r[2]); }),
       rows: prs.filter(function (r) { return String(r[2]) === String(dev); }).map(function (r) {
         return { id: r[0], g: r[4], m: String(r[5]), f: String(r[6]), t: new Date(r[1]).getTime() };
